@@ -71,19 +71,3 @@ target_compile_definitions(tcose PUBLIC
     T_COSE_DISABLE_SHORT_CIRCUIT_SIGN
 )
 target_link_libraries(tcose PUBLIC qbor tinycrypt)
-
-# ---- RT-Thread ULog (matching Nano v4.1.1) ----
-# Do not add console_be.c or file_be.c here.  The logger core and asynchronous
-# worker are available, while all output backends remain intentionally absent.
-set(RTTHREAD_ULOG_SRC
-    ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/rtthread_ulog/ulog.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/rtthread_ulog/src/ringbuffer.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/rtthread_ulog/src/ringblk_buf.c
-)
-set(RTTHREAD_ULOG_INC
-    ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/rtthread_ulog
-    ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/rtthread_ulog/include
-)
-
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${RTTHREAD_ULOG_SRC})
-target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${RTTHREAD_ULOG_INC})

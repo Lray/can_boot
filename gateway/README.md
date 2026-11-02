@@ -30,7 +30,6 @@ UDS `DID_FACTORY_IDENTITY` 校验升级前后的出厂身份。updater 不初始
 | Minimal UDS | PASS | `0x10`、`0x3E`、`0x22` 基础诊断已验证 |
 | Download/OTA validation | PASS | 下载、写入边界、update-state、verify、pending、reset 与故障场景已验证 |
 | OTA 功能链 | PASS（受控验证环境） | OTA、Transfer 与 SecurityAccess 已完成实机验证 |
-| MCU ULog 诊断工具 | PASS | 独立 raw-CAN 接收器可按需手工运行，不参与 OTA |
 | Production trust chain | OPEN | 当前参考包/签发流程仍属于测试信任域，不能标记为生产信任链 |
 | 企业级生产发布 | NOT READY | 尚缺 CI、版本标签、SBOM、签名 Release 与密钥生命周期治理 |
 
@@ -41,7 +40,6 @@ UDS `DID_FACTORY_IDENTITY` 校验升级前后的出厂身份。updater 不初始
 - `src/security/`：Gateway 侧 SecurityAccess 编排与 Token 交互。
 - `src/package/`：读取升级包身份、实际长度和 MCUboot 声明版本；不作最终签名/启动裁决。
 - `src/ota/`：单次目标 MCU 更新入口、`0x34/0x36/0x37` 下载、reset 与确认。
-- `src/log/`：MCU ULog raw-CAN 重组；仅供独立诊断工具使用，独立于 OTA 会话。
 - `apps/LSS_gateway/`：按官方 `CO_main_basic.c`、`CO_epoll_interface.c` 组织模块初始化和事件循环；ASCII 命令解析及 LSS 状态机由官方模块实现。
 - `apps/mcu_updater/`：接收 SWUpdate 镜像，向常驻网关查询 Node-ID，执行 OTA。
 - `third_party/CANopenLinux/`：固定版本原样 SocketCAN 驱动及必要头文件；项目配置位于 `src/CO_driver_conf.h`。
@@ -62,8 +60,7 @@ gateway/
 │   ├── security/                SecurityAccess 编排
 │   ├── package/                 升级包身份、长度和版本读取
 │   ├── ota/                     单次目标 MCU 更新流程
-│   ├── log/                     MCU ULog raw-CAN 接收
-├── apps/                        Linux 生产入口、诊断入口和 ULog receiver
+├── apps/                        Linux 生产进程入口
 ├── adapters/                   SWUpdate/ZeroMQ 外部适配
 ├── tools/                       smoke 与离线 scenario CLI 源码
 ├── scripts/                     构建与诊断脚本
@@ -84,7 +81,7 @@ ctest --test-dir build-host --output-on-failure
 ```
 
 默认生产配置关闭 Gateway host tests；Host 环境不具备 ZeroMQ 开发包时关闭
-SWUpdate adapter，仍会构建 ULog receiver 和板端 smoke targets。
+SWUpdate adapter，仍会构建板端 smoke targets。
 
 该命令执行 CMake build 和当前保留的 CTest。host PASS 不能替代正式板端验收。
 
@@ -135,7 +132,6 @@ systemd 同时管理网络和 SWUpdate：
 ```text
 LSS_gateway
 mcu-updater
-gateway-log-receiver <ifname>
 ```
 
 前两个进程由 systemd 启动。常驻网关通过
@@ -164,13 +160,6 @@ updater 取得 Node-ID `1..127` 并完成取消选择后，才建立 ISO-TP/UDS 
 固定版本 CANopenNode `9b8beed8367241e96ac03f916cd5a500bcb2cf23` 的官方源码保持原样。
 命令解析和 Fastscan 均由官方模块完成，网关入口只连接 Socket、CAN 与官方 process 循环。
 
-只读诊断示例：
-
-```bash
-cd /opt/can-ota-gateway
-./gateway-log-receiver awlink0
-```
-
 真实 OTA 的 COSE/CWT token 只能由专用 OP-TEE TA 根据当前 MCU seed 即时生成。
 禁止把 token、seed、private key 或原始 `27xx/67xx` 帧写入命令历史、
 日志、证据包或仓库。
@@ -179,8 +168,6 @@ cd /opt/can-ota-gateway
 
 ## 诊断与板端验收约束
 
-- MCU ULog 接收器只监听 raw-CAN `0x6D0`；它不发送 UDS 请求、不参与 OTA 状态机，
-  也不由 MCU updater 启动或管理。
 - SecurityAccess 请求/响应不得写入命令历史、仓库或诊断输出。
 - heartbeat/link/CAN 异常、意外 NRC、timeout、DID/CRC/sequence 不一致时立即停止，
   不自动重试或跳过失败步骤。

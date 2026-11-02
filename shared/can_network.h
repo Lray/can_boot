@@ -26,9 +26,6 @@
 /* Project ISO-TP allocation in otherwise unused default SDO ranges. */
 #define CAN_ID_UDS_REQUEST(node_id) (0x600U + (node_id))
 #define CAN_ID_UDS_RESPONSE(node_id) (0x580U + (node_id))
-/* Per-node proprietary log frames, disjoint from ISO-TP and heartbeat. */
-#define CAN_ID_MCU_ULOG(node_id) (0x680U + (node_id))
-#define CAN_ID_MCU_ULOG_FILTER 0x780U
 
 /* --- ISO-TP product profile (encoded using the ISO-TP wire format) --- */
 #define ISOTP_BLOCK_SIZE 8U

@@ -35,17 +35,12 @@
 #include "305/CO_LSSslave.h"
 #include "security_access_entropy.h"
 #include "uds_server.h"
-#include "ulog_can.h"
 #include "watchdog.h"
 
 #include <stdio.h>
 #include <stdbool.h>
 #include <string.h>
 #include <rtthread.h>
-
-#define LOG_TAG "mcu"
-#define LOG_LVL LOG_LVL_DBG
-#include "gateway_log.h"
 
 /* USER CODE END Includes */
 
@@ -61,25 +56,22 @@
      RCC_CSR_WWDGRSTF | RCC_CSR_LPWRRSTF)
 
 #define OTA_THREAD_STACK_SIZE 8192U
-#define LOG_THREAD_STACK_SIZE 1024U
 #define HEARTBEAT_THREAD_STACK_SIZE 1024U
 #define WATCHDOG_THREAD_STACK_SIZE 512U
 #define RESET_RESPONSE_DELAY_MS 50U
 #define OTA_THREAD_PRIORITY   8U
-#define LOG_THREAD_PRIORITY   20U
 #define HEARTBEAT_THREAD_PRIORITY 18U
 #define WATCHDOG_THREAD_PRIORITY 17U
 #define WATCHDOG_FEED_INTERVAL_MS 500U
 #define THREAD_TIMESLICE      20U
 #define CAN_RX_BUFFER_COUNT   2U
 #define CAN_RX_QUEUE_CAPACITY 32U
-#define CAN_TX_BUFFER_COUNT   4U
+#define CAN_TX_BUFFER_COUNT   3U
 #define CAN_RX_UDS_INDEX      0U
 #define CAN_RX_LSS_INDEX      1U
 #define CAN_TX_UDS_INDEX      0U
-#define CAN_TX_ULOG_INDEX     1U
-#define CAN_TX_HEARTBEAT_INDEX 2U
-#define CAN_TX_LSS_INDEX      3U
+#define CAN_TX_HEARTBEAT_INDEX 1U
+#define CAN_TX_LSS_INDEX      2U
 #define LSS_STORAGE_BIT_RATE_SHIFT 8U
 #define LSS_STORAGE_RESERVED_MASK 0xFF000000U
 
@@ -95,13 +87,11 @@
 /* USER CODE BEGIN PV */
 
 ALIGN(8) static rt_uint8_t s_ota_thread_stack[OTA_THREAD_STACK_SIZE];
-ALIGN(8) static rt_uint8_t s_log_thread_stack[LOG_THREAD_STACK_SIZE];
 ALIGN(8) static rt_uint8_t s_heartbeat_thread_stack[
     HEARTBEAT_THREAD_STACK_SIZE];
 ALIGN(8) static rt_uint8_t s_watchdog_thread_stack[
     WATCHDOG_THREAD_STACK_SIZE];
 static struct rt_thread s_ota_thread;
-static struct rt_thread s_log_thread;
 static struct rt_thread s_heartbeat_thread;
 static struct rt_thread s_watchdog_thread;
 static bool s_reset_requested;
@@ -249,7 +239,6 @@ static bool_t StoreLssConfiguration(void *object,
 static bool ResetCommunication(void)
 {
     CO_CANtx_t *isotp_tx_buffer;
-    CO_CANtx_t *ulog_tx_buffer = NULL;
     bool success;
     uint32_t primask = __get_PRIMASK();
 
@@ -306,12 +295,6 @@ static bool ResetCommunication(void)
                                                      false,
                                                      8U,
                                                      false);
-                ulog_tx_buffer = CO_CANtxBufferInit(&s_can_module,
-                                                    CAN_TX_ULOG_INDEX,
-                                                    CAN_ID_MCU_ULOG(node_id),
-                                                    false,
-                                                    8U,
-                                                    false);
                 s_heartbeat_tx_buffer = CO_CANtxBufferInit(
                     &s_can_module,
                     CAN_TX_HEARTBEAT_INDEX,
@@ -320,7 +303,6 @@ static bool ResetCommunication(void)
                     1U,
                     false);
                 success = (isotp_tx_buffer != NULL) &&
-                          (ulog_tx_buffer != NULL) &&
                           (s_heartbeat_tx_buffer != NULL);
             }
             if (success)
@@ -336,9 +318,7 @@ static bool ResetCommunication(void)
     if (success)
     {
         CO_CANsetNormalMode(&s_can_module);
-        success = s_can_module.CANnormal &&
-                  ((ulog_tx_buffer == NULL) ||
-                   ULogCan_Init(&s_can_module, ulog_tx_buffer));
+        success = s_can_module.CANnormal;
     }
     __set_PRIMASK(primask);
     return success;
@@ -403,22 +383,6 @@ static void OtaThreadEntry(void *parameter)
         }
         PollReset();
 
-        (void)rt_thread_mdelay(1);
-    }
-}
-
-static void LogThreadEntry(void *parameter)
-{
-    (void)parameter;
-
-    while (1)
-    {
-        /* ULog's formatter/async worker queues records; this worker owns the
-         * raw-CAN fragments and never runs OTA or ISO-TP code. */
-        if (s_lss_slave.activeNodeID != CO_LSS_NODE_ID_ASSIGNMENT)
-        {
-            (void)ULogCan_Poll();
-        }
         (void)rt_thread_mdelay(1);
     }
 }
@@ -519,8 +483,6 @@ int main(void)
         image_confirm_result_t confirm_result =
             ImageConfirm_RunStartupSelfCheck(startup_health_ok);
 
-        GW_LOG_I("MCUboot confirmation result=%u",
-              (unsigned int)confirm_result);
         if (confirm_result == IMAGE_CONFIRM_RESULT_WRITE_FAILED)
         {
             Error_Handler();
@@ -556,21 +518,6 @@ int main(void)
         Error_Handler();
     }
 
-    result = rt_thread_init(&s_log_thread,
-                            "logtx",
-                            LogThreadEntry,
-                            RT_NULL,
-                            s_log_thread_stack,
-                            sizeof(s_log_thread_stack),
-                            LOG_THREAD_PRIORITY,
-                            THREAD_TIMESLICE);
-    if (result != RT_EOK)
-    {
-        (void)rt_thread_detach(&s_ota_thread);
-        (void)rt_thread_detach(&s_heartbeat_thread);
-        Error_Handler();
-    }
-
     result = rt_thread_init(&s_watchdog_thread,
                             "wdog",
                            WatchdogThreadEntry,
@@ -583,17 +530,10 @@ int main(void)
     {
         (void)rt_thread_detach(&s_ota_thread);
         (void)rt_thread_detach(&s_heartbeat_thread);
-        (void)rt_thread_detach(&s_log_thread);
         Error_Handler();
     }
 
     /* Start the lower-priority threads before the UDS update thread. */
-    result = rt_thread_startup(&s_log_thread);
-    if (result != RT_EOK)
-    {
-        Error_Handler();
-    }
-
     result = rt_thread_startup(&s_heartbeat_thread);
     if (result != RT_EOK)
     {

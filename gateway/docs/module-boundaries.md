@@ -229,35 +229,6 @@ Rules:
 - The retained host test is limited to sequential transfer behavior and typed
   UDS/transfer codec boundaries. Lifecycle acceptance is board/HIL evidence.
 
-## Diagnostic ULog Receiver
-
-Current owners:
-
-- `src/log/log_frame.h`
-- `src/log/log_frame.c`
-- `src/log/log_receiver.h`
-- `src/log/log_receiver.c`
-- `src/log/log_receiver_stats.h`
-- `src/log/log_sink.h`
-- `src/log/log_sink.c`
-
-Responsibility:
-
-- `log_frame`: MCU ULog raw-CAN frame constants, validation, and decoding.
-- `log_receiver`: fragment ordering and complete-record reassembly only.
-- `log_receiver_stats`: application-owned counters for completed records,
-  abandoned records, and rejected frames.
-- `log_sink`: output of complete records to an already opened stream. File
-  creation and rotation are intentionally not implemented yet.
-
-Rules:
-
-- The frame decoder, receiver, and sink do not call UDS, classify OTA failures,
-  or publish artifacts.
-- The receiver does not own callbacks, output streams, or statistics.
-- It is not launched, managed, or read by the MCU updater. It is not an OTA
-  acceptance gate.
-
 ## Applications and Adapters
 
 Linux process entry points and external-system adapters are kept outside the
@@ -265,7 +236,6 @@ protocol and domain library:
 
 - `apps/LSS_gateway/`: resident LSS Master, official Gateway ASCII and command socket.
 - `apps/mcu_updater/`: production image receiver and update-job service.
-- `apps/log_receiver/`: manually launched MCU ULog diagnostic receiver.
 - `adapters/swupdate/`: production entry path
   `hawkBit -> SWUpdate Remote Handler -> ZeroMQ -> mcu-updater`.
   The project-local `remote_handler` adapter owns the ZeroMQ REP endpoint and

@@ -143,8 +143,7 @@
 // <h>Console Configuration
 // <c1>Using console
 //  <i>Using console
-/* Console is disabled: ULog output uses the programmatically registered CAN
- * backend after CO_CANsetNormalMode(); no RT-Thread console device is required. */
+/* Console is disabled. */
 /* #define RT_USING_CONSOLE */
 // </c>
 // <o>the buffer size of console <1-1024>
@@ -174,22 +173,6 @@
 //#define RT_USING_DEVICE
 // </c>
 // </h>
-
-/* ULog is imported from the RT-Thread v4.1.1 source matching Nano.  Keep the
- * native asynchronous worker; the CAN backend is registered after CO_CANsetNormalMode()
- * by the application composition root rather than through a console device. */
-#define RT_USING_ULOG
-#define ULOG_OUTPUT_LVL 7
-#define ULOG_ASSERT_ENABLE
-#define ULOG_LINE_BUF_SIZE 128
-#define ULOG_USING_ASYNC_OUTPUT
-#define ULOG_ASYNC_OUTPUT_BUF_SIZE 2048
-#define ULOG_ASYNC_OUTPUT_BY_THREAD
-#define ULOG_ASYNC_OUTPUT_THREAD_STACK 1024
-#define ULOG_ASYNC_OUTPUT_THREAD_PRIORITY 30
-#define ULOG_OUTPUT_TIME
-#define ULOG_OUTPUT_LEVEL
-#define ULOG_OUTPUT_TAG
 
 // <<< end of configuration section >>>
 

@@ -101,8 +101,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     security/security_crypto_port.c
     transport/CO_driver_STM32.c
     transport/isotp_stm32.c
-    transport/ulog_can.c
-    transport/ulog_can_wire.c
     ../third_party/iso14229/iso14229.c
     uds/uds_read_did.c
     uds/uds_server.c

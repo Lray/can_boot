@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LOG_TAG "uds"
-#define LOG_LVL LOG_LVL_DBG
-#include "gateway_log.h"
-
 static UDSServer_t s_server;
 static bool s_reset_accepted;
 static uint32_t s_now_ms;
@@ -322,7 +318,6 @@ static UDSErr_t server_event(UDSServer_t *server, UDSEvent_t event,
             s_reset_accepted = true;
             return UDS_PositiveResponse;
         case UDS_EVT_Err:
-            GW_LOG_E("iso14229 server error=%d", (int)*(UDSErr_t *)argument);
             return UDS_PositiveResponse;
         case UDS_EVT_Custom:
         default:

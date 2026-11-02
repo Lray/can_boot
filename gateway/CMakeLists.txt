@@ -109,23 +109,6 @@ target_include_directories(gateway-socketcan PUBLIC
 )
 target_compile_definitions(gateway-socketcan PUBLIC _DEFAULT_SOURCE)
 
-add_library(gateway-log-reassembly STATIC
-    src/log/log_frame.c
-    src/log/log_receiver.c
-)
-target_include_directories(gateway-log-reassembly PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/log
-    ${CMAKE_CURRENT_SOURCE_DIR}/..
-)
-
-add_library(gateway-log-sink STATIC
-    src/log/log_sink.c
-)
-target_include_directories(gateway-log-sink PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/log
-    ${CMAKE_CURRENT_SOURCE_DIR}/..
-)
-
 set(GATEWAY_QCBOR_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/QCBOR)
 add_library(gateway-qcbor STATIC
     ${GATEWAY_QCBOR_ROOT}/src/qcbor_decode.c
@@ -158,15 +141,6 @@ target_compile_definitions(gateway-mcu-update-app PRIVATE _GNU_SOURCE)
 target_link_libraries(gateway-mcu-update-app
     PUBLIC gateway-mcu-update-engine
     PRIVATE rt
-)
-
-add_executable(gateway-log-receiver
-    apps/log_receiver/log_receiver_main.c
-)
-target_link_libraries(gateway-log-receiver PRIVATE
-    gateway-log-reassembly
-    gateway-log-sink
-    gateway-socketcan
 )
 
 option(ENABLE_SWUPDATE_BRIDGE
@@ -259,17 +233,6 @@ add_executable(test-gateway-ota-session
 target_include_directories(test-gateway-ota-session PRIVATE ${GATEWAY_INCLUDE_DIRS})
 target_compile_definitions(test-gateway-ota-session PRIVATE _DEFAULT_SOURCE)
 add_test(NAME gateway-ota-session COMMAND test-gateway-ota-session)
-
-add_executable(test-gateway-log-receiver
-    tests/test_log_receiver.c
-    src/log/log_frame.c
-    src/log/log_receiver.c
-)
-target_include_directories(test-gateway-log-receiver PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/log
-    ${CMAKE_CURRENT_SOURCE_DIR}/..
-)
-add_test(NAME gateway-log-receiver COMMAND test-gateway-log-receiver)
 
 add_executable(test-gateway-transfer
     tests/test_transfer.c
