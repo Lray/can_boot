@@ -235,12 +235,11 @@ Linux process entry points and external-system adapters are kept outside the
 protocol and domain library:
 
 - `apps/LSS_gateway/`: resident LSS Master, official Gateway ASCII and command socket.
-- `apps/mcu_updater/`: production image receiver and update-job service.
-- `adapters/swupdate/`: production entry path
-  `hawkBit -> SWUpdate Remote Handler -> ZeroMQ -> mcu-updater`.
-  The project-local `remote_handler` adapter owns the ZeroMQ REP endpoint and
-  two-frame transport; `mcu_updater.c` owns the bounded INIT/DATA transaction
-  and composes it with the single `mcu_update_run_image()` application service.
+- `apps/mcu_updater/`: production image receiver and update-job service for
+  `hawkBit -> SWUpdate Remote Handler -> ZeroMQ -> mcu-updater`. It uses libzmq
+  directly for the REP endpoint and owns the bounded two-frame INIT/DATA
+  transaction composed with the single `mcu_update_run_image()` application
+  service.
 - `src/security/security_token_tee.*`: direct libteec client for the dedicated
   SecurityAccess token TA; it verifies the provisioned public key and requests
   only the protocol-bound token command.
@@ -317,11 +316,9 @@ Responsibility:
 
 Rules:
 
-- `remote_handler` owns the endpoint lock, socket ownership/mode checks, and
-  two-frame ZeroMQ transport. It contains no package or updater policy.
-- `mcu_updater.c` owns INIT/DATA sequencing, the announced-size bound, and the
-  transaction-local `memfd`. SWUpdate still verifies the signed SWU and MCUboot
-  remains the final MCU authority.
-- Lower layers must not depend on SWUpdate adapter headers.
+- `mcu_updater.c` owns the ZeroMQ REP socket, two-frame INIT/DATA sequencing,
+  announced-size bound, and transaction-local `memfd`. SWUpdate still verifies
+  the signed SWU and MCUboot remains the final MCU authority.
+- Lower layers must not depend on ZeroMQ or SWUpdate headers.
 - `mcu-updater` returns ACK only after the selected MCU is running the confirmed
   image; all receive, protocol and MCU execution failures return NACK.

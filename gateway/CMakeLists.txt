@@ -169,27 +169,18 @@ if(ENABLE_SWUPDATE_BRIDGE)
     set_target_properties(gateway-security-token-tee PROPERTIES SKIP_BUILD_RPATH TRUE)
     target_link_libraries(gateway-security-token-tee PUBLIC ${TEE_LIBRARY})
 
-    add_library(gateway-remote-handler STATIC
-        adapters/swupdate/remote_handler.c
-    )
-    target_include_directories(gateway-remote-handler PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/adapters/swupdate
-        ${ZMQ_INCLUDE_DIR}
-    )
-    target_compile_definitions(gateway-remote-handler PRIVATE _GNU_SOURCE)
-    target_link_libraries(gateway-remote-handler PUBLIC ${ZMQ_LIBRARY})
-
     add_executable(mcu-updater
         apps/mcu_updater/mcu_updater.c
     )
     target_include_directories(mcu-updater PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/apps/mcu_updater
+        ${ZMQ_INCLUDE_DIR}
     )
     target_compile_definitions(mcu-updater PRIVATE _GNU_SOURCE)
     target_link_libraries(mcu-updater PRIVATE
-        gateway-remote-handler
         gateway-mcu-update-app
         gateway-security-token-tee
+        ${ZMQ_LIBRARY}
     )
 
 endif()
