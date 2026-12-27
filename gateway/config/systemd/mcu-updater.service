@@ -1,8 +1,7 @@
 [Unit]
 Description=MCU secure update service
 Requires=tee-supplicant.service
-Wants=LSS_gateway.service
-After=tee-supplicant.service LSS_gateway.service
+After=tee-supplicant.service
 Before=mcu-update-swupdate.service
 ConditionPathExists=/run/media/mmcblk0p6/mcu-update/bin/mcu-updater
 ConditionPathIsMountPoint=/run/media/mmcblk0p6

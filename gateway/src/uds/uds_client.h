@@ -6,25 +6,23 @@
 #include <stdint.h>
 
 #include "iso14229.h"
-#include "transport.h"
 
 typedef struct
 {
-    UDSTp_t tp;
+    UDSTpIsoTpSock_t tp;
     UDSClient_t upstream;
-    const TransportOps *transport;
-    void *transport_ctx;
+    const char *ifname; /* Caller-owned; must outlive the client. */
     uint64_t operation_deadline_ms;
     uint16_t max_block_length;
     uint8_t last_nrc;
     bool request_idle;
+    bool transport_open;
 } UdsClient;
 
+/** Open the upstream ISO-TP socket transport and initialize the client. */
+int uds_client_init(UdsClient *client, const char *ifname);
 /** Reopen the transport and reinitialize the client after an MCU reset. */
-typedef int (*UdsReconnectFn_t)(void *ctx, UdsClient *client);
-
-void uds_client_init(UdsClient *client, const TransportOps *transport,
-                     void *transport_ctx);
+int uds_client_reconnect(UdsClient *client);
 void uds_client_set_operation_deadline(UdsClient *client, uint64_t deadline_ms);
 int uds_client_is_ready(const UdsClient *client);
 

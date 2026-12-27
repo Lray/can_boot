@@ -1,6 +1,0 @@
-#ifndef PACKAGE_INPUT_H
-#define PACKAGE_INPUT_H
-
-#define OTA_ENVELOPE_IDENTITY_SIZE 16u
-
-#endif

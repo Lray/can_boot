@@ -5,7 +5,6 @@
 
 #include "shared/uds_protocol.h"
 #include "shared/can_network.h"
-#include "shared/mcuboot_image_version.h"
 #include "shared/security_token_profile.h"
 
 #define CAN_FUNC_ID 0x7DFu
@@ -30,11 +29,5 @@
 
 #define SECURITY_ACCESS_SEED_MAX_SIZE 64u
 #define SECURITY_ACCESS_TOKEN_MAX_SIZE SECURITY_TOKEN_MAX_SIZE
-
-
-#define DEFAULT_SLOT_SIZE 0x00020000u
-
-#define OTA_SLOT_A 0u
-#define OTA_SLOT_B 1u
 
 #endif

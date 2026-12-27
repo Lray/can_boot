@@ -3596,8 +3596,8 @@ static int LinuxSockBind(const char *if_name, uint32_t rxid, uint32_t txid, bool
     }
 
     struct can_isotp_fc_options fcopts = {
-        .bs = 0x10,
-        .stmin = 3,
+        .bs = 8,
+        .stmin = 2,
         .wftmax = 0,
     };
     if (setsockopt(fd, SOL_CAN_ISOTP, CAN_ISOTP_RECV_FC, &fcopts, sizeof(fcopts)) < 0) {

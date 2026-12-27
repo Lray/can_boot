@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
+
+/** Read exactly length bytes at offset; return -1 on early EOF or error. */
+int util_pread_exact(int fd, uint8_t *buffer, size_t length, off_t offset);
 
 /** Zero a memory region without the compiler optimizing the write away. */
 void secure_zero(void *data, size_t length);

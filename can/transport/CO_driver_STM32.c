@@ -28,7 +28,7 @@
  *
  * Implementation Author:               Tilen Majerle <tilen@majerle.eu>
  */
-#include "301/CO_driver.h"
+#include "CO_driver.h"
 
 /* Local CAN module object */
 static CO_CANmodule_t* CANModule_local = NULL; /* Local instance of global CAN module */

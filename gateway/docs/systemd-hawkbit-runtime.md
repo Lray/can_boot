@@ -11,28 +11,16 @@ hawkbit.conf -> SWUpdate Suricatta -> HawkBit DDI
                                         v
                          mcu-updater
           bind -> receive into transaction memfd
-                         -> official ASCII -> LSS_gateway
-                         <- Node-ID <- Fastscan/select/query/deselect
-                         -> UDS update -> handler ACK
+                         -> fixed CAN IDs -> UDS update -> handler ACK
                                                |
                          libteec -> OP-TEE token TA
 ```
 
 `mcu-updater` binds the SWUpdate Remote Handler endpoint, accepts one bounded,
-already verified `image.bin` stream into an anonymous file, queries the
-resident LSS gateway to configure unassigned nodes and query the target by identity,
-and runs the selected MCU update state
+already verified `image.bin` stream into an anonymous file, and runs the MCU update state
 machine in the same process. It does not start Wi-Fi or SWUpdate, or
 implement DDI, HTTP, HawkBit authentication, image signatures, or MCU
 boot policy.
-
-`LSS_gateway` uses fixed interface `awlink0` and owns the only LSS Master and official Gateway ASCII instances.
-Its initialization and event loop follow official `CO_main_basic.c` and
-`CO_epoll_interface.c`: the entry point connects
-the Unix socket, CAN reception and periodic official processing. The original
-`CO_gateway_ascii` and `CO_fifo` handle command parsing and the LSS state machine.
-The gateway accepts one client at `/run/LSS_gateway/command.sock`; it performs
-Fastscan only after a command, and receives no image bytes or identity mapping.
 
 | Unit | Ownership |
 | --- | --- |
@@ -40,8 +28,7 @@ Fastscan only after a command, and receives no image bytes or identity mapping.
 | `mcu-update-wpa-supplicant.service` | Foreground WPA process, permanently restarted by systemd. |
 | `systemd-networkd` + `80-mcu-update-wlan0.network` | DHCP and route maintenance. |
 | `mcu-update-network-online.service` | Blocks DDI start until `wlan0` has a route. |
-| `LSS_gateway.service` | Resident LSS Master and official Gateway ASCII owner on `awlink0`; systemd creates `/run/LSS_gateway` with mode `0750`. |
-| `mcu-updater.service` | Resident image receiver and OTA executor; ordered after the LSS gateway and `tee-supplicant`; each Remote Handler transaction exists only in an anonymous in-memory file. |
+| `mcu-updater.service` | Resident image receiver and OTA executor; ordered after `tee-supplicant`; each Remote Handler transaction exists only in an anonymous in-memory file. |
 | `mcu-update-swupdate.service` | Long-lived official SWUpdate 2019.11 Suricatta client, `Restart=always`. |
 
 ## Fixed HawkBit device identity
@@ -85,25 +72,8 @@ startup cleanup exists. The data mount is still required only because the
 production executable is deployed there.
 
 This product deliberately does not enable SWUpdate `hardware-compatibility`.
-The signed remote artifact carries the target factory identity. After reception,
-the updater extracts that identity and sends `lss_allnodes 100 2 1`,
-`lss_switch_sel`, `lss_get_node`, and `lss_switch_glob 0` in sequence over one
-exclusive connection to the gateway command socket. The official Gateway ASCII
-state machine performs the corresponding LSS calls. The updater
-requires an active Node-ID in `1..127` before calling the OTA function; it does
-not initialize CANopen or LSS. OTA checks the factory identity through UDS
-before and after reset. MCUboot retains the final image and boot checks.
-
-The first command uses the official `100 ms` Fastscan step timeout, starts at
-Node-ID `2`, and requests persistent storage. Configured nodes do not participate
-in unconfigured-node Fastscan; identity selection and inquiry still retrieve their
-active Node-ID. Client reception follows the official `cocomm` blocking-read
-example with no independent addressing deadline. The reference client source is not vendored.
-The complete command sequence is in the [gateway README](../README.md#进程与命令入口).
-
-The fixed start at `2` supports the current single-MCU product. Multi-MCU production
-requires a recoverable allocation strategy: restarting allocation at `2` after a
-partially stored commissioning run can assign an already occupied Node-ID.
+The signed remote artifact is the MCUboot image itself. The updater opens ISO-TP
+with the fixed CAN ID macros and MCUboot retains the final image and boot checks.
 
 1. Build the MCU image only with the repository's official MCUboot
    `tools/image.py`. Create and sign the SWU only with `swugenerator`; use
@@ -112,9 +82,8 @@ partially stored commissioning run can assign an already occupied Node-ID.
 
 2. Run `scripts/deploy_mcu_update_systemd_adb.ps1` with the SWU public trust
    PEM, root-only `hawkbit.conf`, and root-only WPA configuration. Deployment
-   is independent of any particular release image. It installs
-   `LSS_gateway` and `mcu-updater`, and starts the two resident
-   services with the gateway ordered before the updater.
+   is independent of any particular release image. It installs and starts
+   `mcu-updater`.
 
 3. Keep the existing `scripts/hawkbit_action_wsl.sh` as the sole Management
    API uploader. The added `provision` command creates the stable target once
@@ -158,9 +127,7 @@ IPC clients.
 The sequence is:
 
 1. Receive the complete artifact into the current transaction's anonymous file.
-2. Request Fastscan/configuration and query the gateway by identity in one
-   exclusive session, obtain a valid Node-ID and deselect, then run the selected
-   MCU update, reconnect, and confirm the running image.
+2. Run the MCU update over the fixed CAN IDs, reconnect, and confirm the running image.
 3. Return the Remote Handler final ACK only when every MCU step succeeds.
    Receive, protocol and MCU failures return NACK, so Suricatta reports
    `closed/failure` directly.

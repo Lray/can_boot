@@ -9,9 +9,7 @@
 #define TRANSFER_ERR_SYSTEM (-402)
 #define TRANSFER_ERR_BLOCK_PAYLOAD (-403)
 
-/* Bind, validate, and execute the image transfer. */
-int transfer_execute(UdsClient *client,
-                     uint32_t image_size,
-                     const uint8_t *image);
+/* Transfer image_size bytes from the caller's memfd, starting at offset zero. */
+int transfer_execute(UdsClient *client, int image_fd, uint32_t image_size);
 
 #endif /* TRANSFER_H */

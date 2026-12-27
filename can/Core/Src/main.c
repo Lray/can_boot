@@ -25,14 +25,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "301/CO_driver.h"
+#include "CO_driver.h"
 #include "shared/can_network.h"
-#include "CO_storageBlank.h"
 #include "download.h"
-#include "factory_identity.h"
 #include "image_confirm.h"
 #include "isotp_stm32.h"
-#include "305/CO_LSSslave.h"
 #include "security_access_entropy.h"
 #include "uds_server.h"
 #include "watchdog.h"
@@ -64,16 +61,12 @@
 #define WATCHDOG_THREAD_PRIORITY 17U
 #define WATCHDOG_FEED_INTERVAL_MS 500U
 #define THREAD_TIMESLICE      20U
-#define CAN_RX_BUFFER_COUNT   2U
+#define CAN_RX_BUFFER_COUNT   1U
 #define CAN_RX_QUEUE_CAPACITY 32U
-#define CAN_TX_BUFFER_COUNT   3U
+#define CAN_TX_BUFFER_COUNT   2U
 #define CAN_RX_UDS_INDEX      0U
-#define CAN_RX_LSS_INDEX      1U
 #define CAN_TX_UDS_INDEX      0U
 #define CAN_TX_HEARTBEAT_INDEX 1U
-#define CAN_TX_LSS_INDEX      2U
-#define LSS_STORAGE_BIT_RATE_SHIFT 8U
-#define LSS_STORAGE_RESERVED_MASK 0xFF000000U
 
 /* USER CODE END PD */
 
@@ -104,11 +97,6 @@ static isotp_stm32_t s_uds_can_port = {.module = &s_can_module};
 static CANopenNodeSTM32 s_can_stm32;
 static CO_CANrx_t s_can_rx_buffers[CAN_RX_BUFFER_COUNT];
 static CO_CANtx_t s_can_tx_buffers[CAN_TX_BUFFER_COUNT];
-static CO_LSSslave_t s_lss_slave;
-static CO_LSS_address_t s_lss_address;
-static uint8_t s_lss_pending_node_id;
-static uint16_t s_lss_pending_bit_rate;
-static uint32_t s_lss_storage_word;
 static CO_CANtx_t *s_heartbeat_tx_buffer;
 static CO_CANrxMsg_t s_can_rx_queue[CAN_RX_QUEUE_CAPACITY];
 static volatile uint8_t s_can_rx_head;
@@ -136,9 +124,7 @@ static void ReceiveUdsCanFrame(void *object, void *message)
     (void)object;
 
     if ((message == NULL) ||
-        (s_lss_slave.activeNodeID == CO_LSS_NODE_ID_ASSIGNMENT) ||
-        (CO_CANrxMsg_readIdent(message) !=
-         CAN_ID_UDS_REQUEST(s_lss_slave.activeNodeID)))
+        (CO_CANrxMsg_readIdent(message) != CAN_ID_UDS_REQUEST))
     {
         return;
     }
@@ -183,59 +169,6 @@ static void PollUdsCanFrames(void)
     }
 }
 
-static bool ValidLssNodeId(uint8_t node_id)
-{
-    return ((node_id >= CAN_NODE_ID_MIN) &&
-            (node_id <= CAN_NODE_ID_MAX)) ||
-           (node_id == CO_LSS_NODE_ID_ASSIGNMENT);
-}
-
-static uint32_t PackLssConfiguration(uint8_t node_id)
-{
-    return (uint32_t)node_id |
-           ((uint32_t)CAN_BIT_RATE_KBIT << LSS_STORAGE_BIT_RATE_SHIFT);
-}
-
-static bool UnpackLssConfiguration(uint32_t packed, uint8_t* node_id)
-{
-    uint8_t stored_node_id = (uint8_t)packed;
-    uint16_t stored_bit_rate =
-        (uint16_t)(packed >> LSS_STORAGE_BIT_RATE_SHIFT);
-
-    if (((packed & LSS_STORAGE_RESERVED_MASK) != 0U) ||
-        !ValidLssNodeId(stored_node_id) ||
-        (stored_bit_rate != CAN_BIT_RATE_KBIT))
-    {
-        return false;
-    }
-
-    *node_id = stored_node_id;
-    return true;
-}
-
-static bool_t StoreLssConfiguration(void *object,
-                                    uint8_t node_id,
-                                    uint16_t bit_rate)
-{
-    uint32_t previous;
-
-    (void)object;
-    if ((bit_rate != CAN_BIT_RATE_KBIT) || !ValidLssNodeId(node_id))
-    {
-        return false;
-    }
-
-    previous = s_lss_storage_word;
-    s_lss_storage_word = PackLssConfiguration(node_id);
-    if (CO_storageBlank_auto_process(&s_lss_storage_word, false) != 0U)
-    {
-        s_lss_storage_word = previous;
-        return false;
-    }
-
-    return true;
-}
-
 static bool ResetCommunication(void)
 {
     CO_CANtx_t *isotp_tx_buffer;
@@ -259,60 +192,39 @@ static bool ResetCommunication(void)
                                  CAN_BIT_RATE_KBIT) == CO_ERROR_NO;
     if (success)
     {
-        success = CO_LSSslave_init(&s_lss_slave,
-                                   &s_lss_address,
-                                   &s_lss_pending_bit_rate,
-                                   &s_lss_pending_node_id,
-                                   &s_can_module,
-                                   CAN_RX_LSS_INDEX,
-                                   CO_CAN_ID_LSS_MST,
-                                   &s_can_module,
-                                   CAN_TX_LSS_INDEX,
-                                   CO_CAN_ID_LSS_SLV) == CO_ERROR_NO;
-    }
-    if (success)
-    {
-        CO_LSSslave_initCfgStoreCall(&s_lss_slave,
-                                     NULL,
-                                     StoreLssConfiguration);
         UDS_Init(&s_uds_transport.hdl);
-        if (s_lss_slave.activeNodeID != CO_LSS_NODE_ID_ASSIGNMENT)
+        success = CO_CANrxBufferInit(&s_can_module,
+                                     CAN_RX_UDS_INDEX,
+                                     CAN_ID_UDS_REQUEST,
+                                     0x07FFU,
+                                     false,
+                                     NULL,
+                                     ReceiveUdsCanFrame) == CO_ERROR_NO;
+        if (success)
         {
-            uint8_t node_id = s_lss_slave.activeNodeID;
-
-            success = CO_CANrxBufferInit(&s_can_module,
-                                         CAN_RX_UDS_INDEX,
-                                         CAN_ID_UDS_REQUEST(node_id),
-                                         0x07FFU,
-                                         false,
-                                         NULL,
-                                         ReceiveUdsCanFrame) == CO_ERROR_NO;
-            if (success)
-            {
-                isotp_tx_buffer = CO_CANtxBufferInit(&s_can_module,
-                                                     CAN_TX_UDS_INDEX,
-                                                     CAN_ID_UDS_RESPONSE(node_id),
-                                                     false,
-                                                     8U,
-                                                     false);
-                s_heartbeat_tx_buffer = CO_CANtxBufferInit(
-                    &s_can_module,
-                    CAN_TX_HEARTBEAT_INDEX,
-                    CAN_ID_HEARTBEAT(node_id),
-                    false,
-                    1U,
-                    false);
-                success = (isotp_tx_buffer != NULL) &&
-                          (s_heartbeat_tx_buffer != NULL);
-            }
-            if (success)
-            {
-                success = UDSServerTpISOTpCInit(
-                    &s_uds_transport, CAN_ID_UDS_REQUEST(node_id),
-                    CAN_ID_UDS_RESPONSE(node_id), UDS_TP_NOOP_ADDR) == UDS_OK;
-                s_uds_can_port.tx_buffer = isotp_tx_buffer;
-                s_uds_transport.phys_link.user_send_can_arg = &s_uds_can_port;
-            }
+            isotp_tx_buffer = CO_CANtxBufferInit(&s_can_module,
+                                                 CAN_TX_UDS_INDEX,
+                                                 CAN_ID_UDS_RESPONSE,
+                                                 false,
+                                                 8U,
+                                                 false);
+            s_heartbeat_tx_buffer = CO_CANtxBufferInit(
+                &s_can_module,
+                CAN_TX_HEARTBEAT_INDEX,
+                CAN_ID_HEARTBEAT,
+                false,
+                1U,
+                false);
+            success = (isotp_tx_buffer != NULL) &&
+                      (s_heartbeat_tx_buffer != NULL);
+        }
+        if (success)
+        {
+            success = UDSServerTpISOTpCInit(
+                &s_uds_transport, CAN_ID_UDS_REQUEST,
+                CAN_ID_UDS_RESPONSE, UDS_TP_NOOP_ADDR) == UDS_OK;
+            s_uds_can_port.tx_buffer = isotp_tx_buffer;
+            s_uds_transport.phys_link.user_send_can_arg = &s_uds_can_port;
         }
     }
     if (success)
@@ -341,8 +253,7 @@ static void PollReset(void)
 
 static void SendHeartbeat(void)
 {
-    if ((s_lss_slave.activeNodeID == CO_LSS_NODE_ID_ASSIGNMENT) ||
-        (s_heartbeat_tx_buffer == NULL) ||
+    if ((s_heartbeat_tx_buffer == NULL) ||
         s_heartbeat_tx_buffer->bufferFull)
     {
         return;
@@ -371,15 +282,12 @@ static void OtaThreadEntry(void *parameter)
     {
         uint32_t now = HAL_GetTick();
 
-        if (s_lss_slave.activeNodeID != CO_LSS_NODE_ID_ASSIGNMENT)
+        PollUdsCanFrames();
+        UDS_Poll(now);
+        Download_Poll();
+        if (UDS_ConsumeAcceptedReset())
         {
-            PollUdsCanFrames();
-            UDS_Poll(now);
-            Download_Poll();
-            if (UDS_ConsumeAcceptedReset())
-            {
-                RequestReset();
-            }
+            RequestReset();
         }
         PollReset();
 
@@ -407,11 +315,8 @@ static void WatchdogThreadEntry(void *parameter)
 int main(void)
 {
   bool startup_health_ok = true;
-  factory_identity_t identity;
-  CO_ReturnError_t storage_result;
   rt_err_t result = RT_EOK;
   uint32_t reset_reason = 0U;
-  uint32_t storage_init_error = 0U;
 
   /* USER CODE BEGIN 1 */
 
@@ -431,26 +336,6 @@ int main(void)
   {
     startup_health_ok = false;
     Error_Handler();
-  }
-
-  if (!FactoryIdentity_Read(&identity))
-  {
-      startup_health_ok = false;
-      Error_Handler();
-  }
-  s_lss_address.identity.vendorID = identity.vendor_id;
-  s_lss_address.identity.productCode = identity.product_code;
-  s_lss_address.identity.revisionNumber = identity.revision_number;
-  s_lss_address.identity.serialNumber = identity.serial_number;
-  s_lss_pending_bit_rate = CAN_BIT_RATE_KBIT;
-  s_lss_storage_word = UINT32_MAX;
-  storage_result = CO_storageBlank_init(&s_lss_storage_word,
-                                        &storage_init_error);
-  if ((storage_result != CO_ERROR_NO) ||
-      !UnpackLssConfiguration(s_lss_storage_word,
-                              &s_lss_pending_node_id))
-  {
-      s_lss_pending_node_id = CO_LSS_NODE_ID_ASSIGNMENT;
   }
 
   /* USER CODE BEGIN SysInit */
@@ -554,11 +439,6 @@ int main(void)
 
     while (1)
     {
-        if (CO_LSSslave_process(&s_lss_slave) && !ResetCommunication())
-        {
-            Error_Handler();
-        }
-
         /* The FDCAN controller recovers from bus-off automatically; this
          * main-loop task only polls the PSR register to keep the classified
          * error status fresh (mirrors CANopenNode CO_CANmodule_process). */

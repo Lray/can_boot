@@ -1,7 +1,7 @@
 #ifndef ISOTP_STM32_H
 #define ISOTP_STM32_H
 
-#include "301/CO_driver.h"
+#include "CO_driver.h"
 
 typedef struct
 {

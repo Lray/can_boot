@@ -17,44 +17,12 @@ set(GATEWAY_INCLUDE_DIRS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/transport
     ${CMAKE_CURRENT_SOURCE_DIR}/src/uds
     ${CMAKE_CURRENT_SOURCE_DIR}/src/security
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/package
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ota
     ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/iso14229
     ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 add_compile_definitions(UDS_TP_MTU=512)
-
-set(GATEWAY_CANOPEN_LINUX_DIR
-    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/CANopenLinux
-)
-set(GATEWAY_CANOPENNODE_DIR
-    ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/CANopenNode
-)
-
-add_executable(LSS_gateway
-    apps/LSS_gateway/LSS_gateway.c
-    third_party/CANopenLinux/CO_driver.c
-    ${GATEWAY_CANOPENNODE_DIR}/301/CO_fifo.c
-    ${GATEWAY_CANOPENNODE_DIR}/305/CO_LSSmaster.c
-    ${GATEWAY_CANOPENNODE_DIR}/309/CO_gateway_ascii.c
-)
-target_include_directories(LSS_gateway PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${GATEWAY_CANOPEN_LINUX_DIR}
-    ${GATEWAY_CANOPENNODE_DIR}
-)
-target_compile_definitions(LSS_gateway PRIVATE _GNU_SOURCE CO_SINGLE_THREAD)
-target_compile_options(LSS_gateway PRIVATE
-    -include ${CMAKE_CURRENT_SOURCE_DIR}/src/CO_driver_conf.h)
-if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-    # The pinned FIFO keeps an unused CRC argument when CRC support is disabled.
-    set_source_files_properties(${GATEWAY_CANOPENNODE_DIR}/301/CO_fifo.c
-        PROPERTIES COMPILE_OPTIONS -Wno-unused-parameter)
-    # The pinned ASCII gateway retains SDO/NMT helpers in its LSS-only configuration.
-    set_source_files_properties(${GATEWAY_CANOPENNODE_DIR}/309/CO_gateway_ascii.c
-        PROPERTIES COMPILE_OPTIONS "-Wno-unused-but-set-variable;-Wno-unused-function")
-endif()
 
 add_library(gateway-byte-order STATIC
     src/codec/byte_order.c
@@ -68,10 +36,7 @@ add_library(gateway-core STATIC
     ../third_party/iso14229/iso14229.c
     src/util/util.c
     src/ota/transfer.c
-    src/ota/ota_snapshot.c
-    src/package/package_metadata.c
     src/uds/uds_client.c
-    src/transport/isotp_channel.c
 )
 
 target_include_directories(gateway-core PUBLIC
@@ -90,7 +55,10 @@ if(LINUX_UAPI_INCLUDE_DIR)
     )
 endif()
 
-target_compile_definitions(gateway-core PUBLIC _DEFAULT_SOURCE)
+target_compile_definitions(gateway-core PUBLIC
+    _DEFAULT_SOURCE
+    UDS_TP_ISOTP_SOCK
+)
 
 find_package(Threads REQUIRED)
 target_link_libraries(gateway-core PUBLIC
@@ -137,10 +105,8 @@ target_include_directories(gateway-mcu-update-app PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/apps/mcu_updater
     ${GATEWAY_INCLUDE_DIRS}
 )
-target_compile_definitions(gateway-mcu-update-app PRIVATE _GNU_SOURCE)
 target_link_libraries(gateway-mcu-update-app
     PUBLIC gateway-mcu-update-engine
-    PRIVATE rt
 )
 
 option(ENABLE_SWUPDATE_BRIDGE
@@ -205,12 +171,6 @@ add_executable(test-profile
 target_link_libraries(test-profile PRIVATE gateway-core)
 add_test(NAME profile COMMAND test-profile)
 
-add_executable(test-isotp-channel
-    tests/test_isotp_channel.c
-)
-target_link_libraries(test-isotp-channel PRIVATE gateway-core)
-add_test(NAME isotp-channel COMMAND test-isotp-channel)
-
 add_executable(test-gateway-uds-client
     tests/test_uds_client.c
 )
@@ -236,12 +196,6 @@ add_test(NAME mcu-updater-runtime-contract
         -DGATEWAY_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcu_updater_runtime_contract.cmake
 )
-
-add_executable(test-gateway-package-metadata
-    tests/test_package_metadata.c
-)
-target_link_libraries(test-gateway-package-metadata PRIVATE gateway-core)
-add_test(NAME gateway-package-metadata COMMAND test-gateway-package-metadata)
 
 add_executable(test-gateway-security-access
     tests/test_security_access.c

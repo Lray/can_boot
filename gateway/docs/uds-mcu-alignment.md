@@ -1,19 +1,20 @@
 # Gateway / MCU UDS alignment
 
-The T527 Gateway is the central controller. Each STM32 MCU is an LSS-addressed
-node beneath it. LSS supplies the node identity and Node-ID; UDS then performs
-diagnostics and firmware update against that selected node.
+The T527 Gateway is the central controller for one STM32 MCU. UDS performs
+diagnostics and firmware update over fixed CAN identifiers.
 
-Both endpoints use the unmodified driftregion/iso14229 release 0.11.0
+Both endpoints use driftregion/iso14229 release 0.11.0
 (commit 8a7eb23d6ab9d52f66ce36b07ba456613709c78e). The Gateway binds
-UDSClient_t to Linux SocketCAN ISO-TP, and the MCU binds UDSServer_t directly
-to the upstream UDSTpISOTpC_t transport. Product callbacks implement DID data,
+UDSClient_t to the upstream UDS_TP_ISOTP_SOCK transport, and the MCU binds
+UDSServer_t directly to the upstream UDSTpISOTpC_t transport. The Gateway
+carries one recorded upstream patch for the shared ISO-TP flow-control profile
+(`third_party/iso14229/UPSTREAM.md`). Product callbacks implement DID data,
 SecurityAccess token verification, inactive-slot erase/write and reset.
 
 ## Transport and addressing
 
 - Classic CAN, 11-bit normal addressing and 500 kbit/s.
-- For Node-ID N, the Gateway sends at 0x600 + N and receives at 0x580 + N.
+- The Gateway sends at `0x601` and receives at `0x581`.
 - The Gateway retains its 512-byte UDS buffers. The MCU uses the upstream
   4095-byte ISO-TP and UDS buffers; service-level limits remain unchanged.
   MCU Flow Control uses BS=8 and STmin=2 ms.

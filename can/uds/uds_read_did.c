@@ -1,7 +1,6 @@
 #include "uds_read_did.h"
 
 #include "boot_observation.h"
-#include "factory_identity.h"
 #include "image_confirm.h"
 #include "shared/uds_protocol.h"
 #include "sysflash.h"
@@ -37,7 +36,6 @@ uds_read_did_result_t UDS_ReadDid_BuildPayload(
     uds_read_did_payload_t *payload)
 {
     mcuboot_image_version_t running_image_version = {0};
-    factory_identity_t identity = {0};
     uint8_t active_slot;
 
     if (payload == NULL || payload->data == NULL ||
@@ -85,18 +83,6 @@ uds_read_did_result_t UDS_ReadDid_BuildPayload(
             payload->data[0] =
                 (uint8_t)ImageConfirm_GetLastStartupResult();
             payload->length = 1U;
-            return UDS_READ_DID_RESULT_OK;
-
-        case DID_FACTORY_IDENTITY:
-            if (!FactoryIdentity_Read(&identity))
-            {
-                return UDS_READ_DID_RESULT_BUILD_FAILED;
-            }
-            write_be32(&payload->data[0], identity.vendor_id);
-            write_be32(&payload->data[4], identity.product_code);
-            write_be32(&payload->data[8], identity.revision_number);
-            write_be32(&payload->data[12], identity.serial_number);
-            payload->length = 16U;
             return UDS_READ_DID_RESULT_OK;
 
         default:

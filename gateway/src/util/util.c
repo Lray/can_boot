@@ -3,6 +3,28 @@
 #include <errno.h>
 #include <stdint.h>
 #include <time.h>
+#include <unistd.h>
+
+int util_pread_exact(int fd, uint8_t *buffer, size_t length, off_t offset)
+{
+    while (length != 0u)
+    {
+        ssize_t count = pread(fd, buffer, length, offset);
+
+        if (count < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        if (count <= 0)
+        {
+            return -1;
+        }
+        buffer += count;
+        offset += count;
+        length -= (size_t)count;
+    }
+    return 0;
+}
 
 void secure_zero(void *data, size_t length)
 {

@@ -37,10 +37,9 @@ static int wait_for_erase_completion(UdsClient *client)
     } while (true);
 }
 
-int transfer_execute(UdsClient *client,
-                            uint32_t image_size,
-                            const uint8_t *image)
+int transfer_execute(UdsClient *client, int image_fd, uint32_t image_size)
 {
+    uint8_t block[TRANSFER_BLOCK_PAYLOAD];
     uint16_t max_block_len = 0u;
     uint16_t chunk_limit = 0u;
     uint32_t offset = 0u;
@@ -48,7 +47,7 @@ int transfer_execute(UdsClient *client,
     uint64_t last_tester_present_ms = 0u;
     int rc = 0;
 
-    if (client == NULL || image == NULL)
+    if (client == NULL || image_fd < 0 || image_size == 0u)
     {
         return TRANSFER_ERR_INVALID_ARG;
     }
@@ -98,7 +97,12 @@ int transfer_execute(UdsClient *client,
             }
             last_tester_present_ms = util_monotonic_ms();
         }
-        rc = uds_transfer_data(client, block_sequence, image + offset, chunk);
+        if (util_pread_exact(image_fd, block, chunk, offset) != 0)
+        {
+            fprintf(stderr, "mcu-update-engine: image read failed offset=%u\n", offset);
+            return TRANSFER_ERR_SYSTEM;
+        }
+        rc = uds_transfer_data(client, block_sequence, block, chunk);
         if (rc != 0)
         {
             fprintf(stderr, "mcu-update-engine: transfer-data failed seq=%u rc=%d nrc=0x%02X\n",

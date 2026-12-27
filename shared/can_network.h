@@ -14,18 +14,15 @@
 #define CAN_BIT_RATE_KBIT 500U
 
 /* --- Classic CAN 11-bit identifiers --- */
-/* LSS assigns the active Node-ID. Unconfigured nodes expose LSS only. */
-#define CAN_NODE_ID_MIN 1U
-#define CAN_NODE_ID_MAX 127U
-/* Project heartbeat borrows CANopen's allocation without implementing NMT. */
-#define CAN_ID_HEARTBEAT(node_id) (0x700U + (node_id))
+/* Fixed CAN identifiers for the single MCU communication profile. */
+#define CAN_ID_HEARTBEAT 0x701U
 #define CAN_HEARTBEAT_STATE_ALIVE 0x05U
 #define CAN_HEARTBEAT_PERIOD_MS 1000U
 /* Consumers decide online state from elapsed receive time, never counters. */
 #define CAN_HEARTBEAT_TIMEOUT_MS 3000U
-/* Project ISO-TP allocation in otherwise unused default SDO ranges. */
-#define CAN_ID_UDS_REQUEST(node_id) (0x600U + (node_id))
-#define CAN_ID_UDS_RESPONSE(node_id) (0x580U + (node_id))
+/* Fixed ISO-TP identifiers in otherwise unused default SDO ranges. */
+#define CAN_ID_UDS_REQUEST 0x601U
+#define CAN_ID_UDS_RESPONSE 0x581U
 
 /* --- ISO-TP product profile (encoded using the ISO-TP wire format) --- */
 #define ISOTP_BLOCK_SIZE 8U

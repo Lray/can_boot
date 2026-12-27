@@ -23,7 +23,6 @@
 
 #include <string.h>
 
-#include "CO_config.h"
 #include "CO_driver_target.h"
 
 #ifdef __cplusplus
@@ -31,26 +30,6 @@ extern "C" {
 #endif
 
 /* Stack configuration default global values. For more information see file CO_config.h. */
-#ifndef CO_CONFIG_GLOBAL_FLAG_CALLBACK_PRE
-#define CO_CONFIG_GLOBAL_FLAG_CALLBACK_PRE (0)
-#endif
-#ifndef CO_CONFIG_GLOBAL_RT_FLAG_CALLBACK_PRE
-#define CO_CONFIG_GLOBAL_RT_FLAG_CALLBACK_PRE (0)
-#endif
-#ifndef CO_CONFIG_GLOBAL_FLAG_TIMERNEXT
-#define CO_CONFIG_GLOBAL_FLAG_TIMERNEXT (0)
-#endif
-#ifndef CO_CONFIG_GLOBAL_FLAG_OD_DYNAMIC
-#define CO_CONFIG_GLOBAL_FLAG_OD_DYNAMIC CO_CONFIG_FLAG_OD_DYNAMIC
-#endif
-#ifdef CO_DEBUG_COMMON
-#if (CO_CONFIG_DEBUG) & CO_CONFIG_DEBUG_SDO_CLIENT
-#define CO_DEBUG_SDO_CLIENT(msg) CO_DEBUG_COMMON(msg)
-#endif
-#if (CO_CONFIG_DEBUG) & CO_CONFIG_DEBUG_SDO_SERVER
-#define CO_DEBUG_SDO_SERVER(msg) CO_DEBUG_COMMON(msg)
-#endif
-#endif
 
 /**
  * @defgroup CO_driver Driver
@@ -330,7 +309,7 @@ typedef struct {
  * semaphores can be used.
  *
  * #### Reentrant functions
- * Functions CO_CANsend() from C_driver.h, and CO_error() from CO_Emergency.h may be called from different threads.
+ * Functions in this driver interface may be called from different threads.
  * Critical sections must be protected. Either by disabling scheduler or interrupts or by mutexes or semaphores.
  * Lock/unlock macro is called with pointer to CAN module, which may be used inside.
  *
@@ -410,8 +389,6 @@ typedef struct {
 #define CO_CAN_ID_SDO_SRV     0x580U /**< 0x580 SDO response from server (+nodeID) */
 #define CO_CAN_ID_SDO_CLI     0x600U /**< 0x600 SDO request from client (+nodeID) */
 #define CO_CAN_ID_HEARTBEAT   0x700U /**< 0x700 Heartbeat message */
-#define CO_CAN_ID_LSS_SLV     0x7E4U /**< 0x7E4 LSS response from slave */
-#define CO_CAN_ID_LSS_MST     0x7E5U /**< 0x7E5 LSS request from master */
 
 /** @} */ /* CO_Default_CAN_ID_t */
 
@@ -470,9 +447,7 @@ typedef enum {
     CO_ERROR_TX_BUSY = -15,         /**< Sending rejected because driver is busy. Try again */
     CO_ERROR_WRONG_NMT_STATE = -16, /**< Command can't be processed in current state */
     CO_ERROR_SYSCALL = -17,         /**< Syscall failed */
-    CO_ERROR_INVALID_STATE = -18,   /**< Driver not ready */
-    CO_ERROR_NODE_ID_UNCONFIGURED_LSS =
-        -19 /**< Node-id is in LSS unconfigured state. If objects are handled properly, this may not be an error. */
+    CO_ERROR_INVALID_STATE = -18    /**< Driver not ready */
 } CO_ReturnError_t;
 
 /**

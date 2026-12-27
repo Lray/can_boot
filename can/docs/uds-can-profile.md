@@ -63,7 +63,7 @@
 擦除属于 `FF00` EraseMemory 例程，而不是数据传输服务。`0x36 TransferData` 单次写入仍受
 `DOWNLOAD_MAX_TRANSFER_PAYLOAD`（256 bytes）约束。普通 OTA 镜像由制作工具
 预置 pending magic；最后一个 TransferData 只编程独立的 16-byte magic 单元。
-镜像完整性验真（SHA-256、签名、TLV、安全计数器）在复位后由 MCUboot 完成。
+复位后由 MCUboot 检查镜像头、TLV 和 SHA-256 摘要，验证 ECDSA 签名并选择启动槽。
 板级集成必须证明单页擦除和单次写入在声明的 P2 时限内完成。擦除持续时间由例程
 结果轮询表达，而不是以更长的 P2* 或 `0x78` 隐藏在 `0x34` 中。
 
@@ -77,7 +77,7 @@ ISO-TP 主机测试直接调用上游 API，覆盖无填充 Single Frame、多�
 接收缓冲区 Overflow、发送填充、BS/STmin 发送节拍以及 `N_Bs/N_Cr` 超时原因。
 UDS/下载测试覆盖正响应抑制、P2* wire 编码、下载准备作业的 `pending`、`ready`
 以及 `0x34` 仅在 ready 后接受。固定寻址及 Classic CAN 限制由
-`can_network.h`、`301/CO_driver.h` 和本文件共同定义。
+`can_network.h`、`transport/CO_driver.h` 和本文件共同定义。
 
 ## ISO wire 与产品策略
 
@@ -85,9 +85,8 @@ UDS/下载测试覆盖正响应抑制、P2* wire 编码、下载准备作业的 
 memoryAddress=`0`、单块数据 256 字节、MCU 自动写入 inactive slot、
 `0x31 FF00` 擦除该槽，以及项目 token/signature SecurityAccess。
 `0x22` 当前每次只支持一个 DID（`maxNumberOfDIDsPerRDBIRequest=1`）；未知 DID
-返回 `7F 22 31`。项目识别 DID 为 `F1F0`~`F1F5`，分别表示 boot version、
-app version、updater version、active slot、confirm result 和出厂身份
-（`DID_FACTORY_IDENTITY`，`0xF1F5`）；
+返回 `7F 22 31`。项目识别 DID 为 `F1F0`~`F1F4`，分别表示 boot version、
+app version、updater version、active slot 和 confirm result；
 `F180`~`F182` 不承载这些项目数据。
 
 S3Server 采用上游默认值 5100 ms，并按上游状态机只由 `0x10` 和 `0x3E`

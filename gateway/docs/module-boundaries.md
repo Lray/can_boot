@@ -90,23 +90,27 @@ Current command-line user:
 
 Current owner:
 
-- `src/transport/isotp_channel.h`
-- `src/transport/isotp_channel.c`
-Current validation script:
-
-- `scripts/verify_isotp.sh`
+- `../third_party/iso14229/iso14229.c` (`UDS_TP_ISOTP_SOCK`)
+- `src/uds/uds_client.c` (open, reconnect, and failure cleanup)
 
 Responsibility:
 
-- Linux ISO-TP socket lifecycle
-- request/response CAN ID binding
-- BS/STmin option setup
+- Linux ISO-TP socket lifecycle for the product's physical link
+- request/response CAN ID binding from `CAN_ID_UDS_REQUEST` /
+  `CAN_ID_UDS_RESPONSE`
+- flow-control options fixed by `shared/can_network.h` (BS=8, STmin=2 ms)
 - transport send/receive primitives for UDS
 
 Rules:
 
-- UDS client code must call ISO-TP through a narrow transport interface.
-- UDS code must not open Linux sockets directly.
+- UDS client code uses the upstream `UDSTp_t` boundary and must not open Linux
+  sockets directly.
+- The upstream flow-control values are patched to the product profile; the
+  patch is recorded in `third_party/iso14229/UPSTREAM.md` and must be
+  re-applied on upstream upgrades.
+- The vendored patch mirrors the numeric profile because third-party sources
+  must not include project headers; `shared/can_network.h` remains the
+  authority.
 - SocketCAN details stay below this layer.
 
 ## UDS Client
@@ -120,18 +124,18 @@ Owner:
 
 Responsibility:
 
-- bind the unmodified upstream `UDSClient_t` to `TransportOps`
+- bind the upstream `UDSClient_t` to the upstream `UDS_TP_ISOTP_SOCK` transport
 - expose the typed services required by diagnosis and OTA
 - enforce the updater-wide deadline and product response payload checks
 
 Rules:
 
-- UDS client depends on transport callbacks, not on concrete SocketCAN or
-  Linux ISO-TP socket details.
+- UDS client binds the upstream `UDSTp_t` transport; it does not implement its
+  own socket layer.
 - P2/P2*, standard NRC, `0x78` and request state belong to upstream.
 - OTA policy stays outside the vendored library and adapter.
-- Vendored files are not the place for gateway retry, package, or
-  progress behavior.
+- Vendored files carry only the recorded flow-control patch; gateway retry,
+  package, and progress behavior stay outside.
 
 ## Security Access
 
@@ -155,32 +159,6 @@ Rules:
 - This layer owns gateway-side client sequencing, not MCU-side SecurityAccess
   state or cryptographic policy.
 
-## Package Reading
-
-Current package-boundary owner:
-
-- `src/package/package_input.h`
-- `src/package/package_metadata.h`
-- `src/package/package_metadata.c`
-
-Responsibility:
-
-- package-input member and directory names shared by the updater and bridge
-- descriptor-free package loading: read the signed image, derive size
-  and declared MCUboot header version from `image.bin`; validate size
-  boundaries needed before transfer
-
-The gateway does not make the MCUboot security decision. Signature/TLV,
-security-counter, slot selection, boot and rollback decisions remain with the
-MCU's MCUboot handoff. A package-format check may reject malformed input, but
-it must not be reported as final authenticity or boot verification.
-
-Rules:
-
-- Package code must not open CAN, ISO-TP, or UDS sessions.
-- `package_metadata` reads package files and returns validated data to the
-  scheduler; it does not own transport I/O.
-
 ## OTA Execution
 
 The only OTA owner is:
@@ -188,28 +166,19 @@ The only OTA owner is:
 - `src/ota/ota_executor.h`
 - `src/ota/ota_executor.c`
 
-Its private transfer and observation collaborators are:
+Its transfer collaborator is:
 
 - `src/ota/transfer.h`
 - `src/ota/transfer.c`
-- `src/ota/ota_runtime.h`
-- `src/ota/ota_snapshot.h`
-- `src/ota/ota_snapshot.c`
 
-`ota_executor` owns the complete OTA lifecycle and receives its UDS client,
-reconnect callback, and SecurityAccess token issuer through `OtaExecutorConfig_t`;
-`ota_snapshot` receives the client, reconnect callback, and deadlines as plain
-parameters. The snapshot module retains stable MCU observation without
-depending on `ota_executor.h`.
+`ota_executor` owns the complete OTA lifecycle and receives its UDS client and
+SecurityAccess token issuer through `OtaExecutorConfig_t`.
 
 Responsibility:
 
 - `ota_executor` owns the complete OTA lifecycle: session entry, OTA-entry
-  authorization, download preparation routine, extended `RequestDownload`, transfer, pre-check,
-  reset, reconnect, and final MCU-state classification.
-- `ota_snapshot` owns stable MCU observation: the injectable monotonic
-  clock and sleep, single DID snapshot reads, and the two-reads-equal
-  polling policy used before download and after reset.
+  authorization, download preparation routine, `RequestDownload`, transfer,
+  and reset. It does not infer update success from slots or versions.
 - `transfer` starts and polls the MCU download-preparation routine, validates the
   subsequent `RequestDownload` response, and drives the already-authorized
   `0x36/0x37` transfer, enforcing byte count, block sequence, and the terminal
@@ -220,10 +189,10 @@ lifecycle.
 
 Rules:
 
-- Package loading and local manifest/SHA validation happen once before
-  `ota_executor`; transfer code must not repeat them.
-- Session entry, authorization, pre-check, reset, reconnect, and
-  post-reset state classification must not be exposed as a second flow.
+- Transfer borrows the completed `memfd` and received length. It reads one
+  negotiated block at a time and neither copies the whole image nor closes the fd.
+- Session entry, authorization, transfer and reset must not be exposed as
+  a second flow.
 - These modules depend on typed UDS operations and must not include SocketCAN
   or Linux ISO-TP headers.
 - The retained host test is limited to sequential transfer behavior and typed
@@ -234,7 +203,6 @@ Rules:
 Linux process entry points and external-system adapters are kept outside the
 protocol and domain library:
 
-- `apps/LSS_gateway/`: resident LSS Master, official Gateway ASCII and command socket.
 - `apps/mcu_updater/`: production image receiver and update-job service for
   `hawkBit -> SWUpdate Remote Handler -> ZeroMQ -> mcu-updater`. It uses libzmq
   directly for the REP endpoint and owns the bounded two-frame INIT/DATA
@@ -264,23 +232,6 @@ claims) lives in `shared/security_token_profile.h`.
 
 ## Production MCU Updater
 
-LSS gateway owner:
-
-- `apps/LSS_gateway/LSS_gateway.c` holds the only LSS Master and official Gateway
-  ASCII instances and connects the CAN receive/timing loop to
-  `/run/LSS_gateway/command.sock`, following official `CO_main_basic.c` and
-  `CO_epoll_interface.c` organization.
-- The daemon initializes the official modules and accepts one client. `CO_fifo`
-  and `CO_gateway_ascii` own ASCII parsing and all command state machines;
-  `CO_LSSmaster` owns the actual CAN LSS exchanges. No parser or Fastscan state
-  machine is copied into the process entry point.
-- The gateway does not initiate scanning at startup. Client disconnect deselects
-  the LSS Master, restores its default timeout and clears the Gateway session.
-- The daemon does not receive images, invoke OTA, or persist identity mappings.
-- The only compiled sources are `LSS_gateway.c`, `CO_driver.c`, `CO_fifo.c`,
-  `CO_LSSmaster.c` and `CO_gateway_ascii.c`. Upstream `cocomm` is the reference
-  for client reception; its source is not vendored, compiled, deployed or invoked.
-
 Owner:
 
 - `apps/mcu_updater/mcu_updater.c`
@@ -297,19 +248,11 @@ Responsibility:
   transaction in an anonymous file.
 - Product-local paths, `awlink0`, and the Remote Handler endpoint are constants;
   the production process has no generic runtime option parser.
-- `mcu_updater.c` extracts the received image identity and sends the official
-  `lss_allnodes 100 2 1`, selection, inquiry, and deselection commands over one exclusive gateway socket
-  connection. It requires Node-ID `1..127` before calling the OTA function and
-  initializes no CANopen or LSS instance.
-- Client reception follows the official blocking-read example without an independent
-  addressing deadline. `100` is the Fastscan step timeout in milliseconds.
-- Starting allocation at Node-ID `2` applies to the current single MCU. Multi-MCU
-  production requires a recoverable allocation strategy before this flow is extended.
-- `mcu_update_run_image()` validates the received image FD and accepts the
-  active Node-ID as input, configures that node's ISO-TP channel and
-  direct TA client, and invokes the only OTA lifecycle in `ota_executor`.
-- OTA verifies the package's factory identity through UDS before and after
-  reset; package and OTA code do not depend on CANopen LSS types or APIs.
+- `mcu_updater.c` receives the MCUboot image and invokes the update service.
+- `mcu_update_run_image()` reads the first 32 bytes to check MCUboot magic and
+  header length before opening ISO-TP. It passes the borrowed fd, received length
+  and existing TA client to `ota_executor`. Authenticity and boot decisions
+  remain with the MCU.
 - The production process does not fork or execute a second OTA updater.
 - The updater must not implement DDI, HTTP, SWU parsing/signature checking, or
   MCUboot boot policy; those belong to SWUpdate and MCUboot.
@@ -320,5 +263,6 @@ Rules:
   announced-size bound, and transaction-local `memfd`. SWUpdate still verifies
   the signed SWU and MCUboot remains the final MCU authority.
 - Lower layers must not depend on ZeroMQ or SWUpdate headers.
-- `mcu-updater` returns ACK only after the selected MCU is running the confirmed
-  image; all receive, protocol and MCU execution failures return NACK.
+- The final installation ACK requires a result for this update from the MCU.
+  Until that interface exists, the reset path logs `UNCONFIRMED` and replies
+  `NACK`. Intermediate receive acknowledgements are unchanged.

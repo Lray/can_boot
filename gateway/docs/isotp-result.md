@@ -4,8 +4,7 @@ Status: `ISO-TP 验收已通过`
 
 Date: 2026-06-23
 
-This is pre-LSS historical evidence for the original single-node fixture. Its
-fixed CAN IDs are not the current product addressing contract.
+This records the original single-MCU ISO-TP fixture result.
 
 Observed platform:
 

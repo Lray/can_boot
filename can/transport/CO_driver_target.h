@@ -1,8 +1,7 @@
 /*
  * Device and application specific definitions for CANopenNode.
  *
- * Derived from CANopenNode/CanOpenSTM32 at
- * f2da6a65b84148670cf59eff7686cb7eb15ee0e9 and adapted for STM32U5 FDCAN.
+ * Product-specific CAN driver definitions adapted for STM32U5 FDCAN.
  */
 #ifndef CO_DRIVER_TARGET_H
 #define CO_DRIVER_TARGET_H

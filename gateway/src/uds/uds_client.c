@@ -1,64 +1,10 @@
 #include "uds_client.h"
 
-#include <limits.h>
 #include <string.h>
 
 #include "byte_order.h"
 #include "profile.h"
 #include "util.h"
-
-#define UDS_TRANSPORT_POLL_MS 1U
-
-static UdsClient *uds_owner(UDSTp_t *tp)
-{
-    return (UdsClient *)tp;
-}
-
-static UDSErr_t gateway_tp_send(UDSTp_t *tp, const uint8_t *data,
-                                size_t data_len, const UDSSDU_t *info)
-{
-    UdsClient *client = uds_owner(tp);
-
-    (void)info;
-    if (client->transport->send(client->transport_ctx, data, data_len) != 0)
-    {
-        return UDS_ERR_TPORT;
-    }
-    tp->status.is_sending = 0U;
-    return UDS_OK;
-}
-
-static UDSErr_t gateway_tp_recv(UDSTp_t *tp, uint8_t *data, size_t data_cap,
-                                size_t *data_len, UDSSDU_t *info)
-{
-    UdsClient *client = uds_owner(tp);
-    size_t received = 0U;
-
-    *data_len = 0U;
-    if (client->transport->recv(client->transport_ctx, data, data_cap,
-                                &received, UDS_TRANSPORT_POLL_MS) != 0)
-    {
-        return UDS_OK;
-    }
-    if (received > data_cap)
-    {
-        return UDS_ERR_BUFSIZ;
-    }
-    *data_len = received;
-    if (info != NULL)
-    {
-        memset(info, 0, sizeof(*info));
-        info->A_Mtype = UDS_A_MTYPE_DIAG;
-        info->A_TA_Type = UDS_A_TA_TYPE_PHYSICAL;
-    }
-    return UDS_OK;
-}
-
-static UDSErr_t gateway_tp_poll(UDSTp_t *tp)
-{
-    tp->status.is_sending = 0U;
-    return UDS_OK;
-}
 
 static int gateway_client_event(UDSClient_t *client, UDSEvent_t event,
                                 void *event_data)
@@ -76,26 +22,39 @@ static int gateway_client_event(UDSClient_t *client, UDSEvent_t event,
 static void init_upstream(UdsClient *client)
 {
     (void)UDSClientInit(&client->upstream);
-    client->upstream.tp = &client->tp;
+    client->upstream.tp = &client->tp.hdl;
     client->upstream.fn = gateway_client_event;
     client->upstream.fn_data = client;
     client->request_idle = true;
 }
 
-void uds_client_init(UdsClient *client, const TransportOps *transport,
-                     void *transport_ctx)
+static int open_transport(UdsClient *client)
 {
-    if (client == NULL)
+    if (UDSClientTpIsoTpSockInit(&client->tp, client->ifname,
+                                 CAN_ID_UDS_RESPONSE, CAN_ID_UDS_REQUEST,
+                                 CAN_FUNC_ID) != UDS_OK)
     {
-        return;
+        UDSTpIsoTpSockDeinit(&client->tp);
+        return -1;
+    }
+    client->transport_open = true;
+    return 0;
+}
+
+int uds_client_init(UdsClient *client, const char *ifname)
+{
+    if (client == NULL || ifname == NULL || *ifname == '\0')
+    {
+        return -1;
     }
     memset(client, 0, sizeof(*client));
-    client->tp.send = gateway_tp_send;
-    client->tp.recv = gateway_tp_recv;
-    client->tp.poll = gateway_tp_poll;
-    client->transport = transport;
-    client->transport_ctx = transport_ctx;
+    client->ifname = ifname;
+    if (open_transport(client) != 0)
+    {
+        return -1;
+    }
     init_upstream(client);
+    return 0;
 }
 
 void uds_client_set_operation_deadline(UdsClient *client, uint64_t deadline_ms)
@@ -108,8 +67,26 @@ void uds_client_set_operation_deadline(UdsClient *client, uint64_t deadline_ms)
 
 int uds_client_is_ready(const UdsClient *client)
 {
-    return client != NULL && client->transport != NULL &&
-           client->transport->send != NULL && client->transport->recv != NULL;
+    return client != NULL && client->transport_open;
+}
+
+int uds_client_reconnect(UdsClient *client)
+{
+    if (client == NULL || client->ifname == NULL)
+    {
+        return -1;
+    }
+    if (client->transport_open)
+    {
+        UDSTpIsoTpSockDeinit(&client->tp);
+        client->transport_open = false;
+    }
+    if (open_transport(client) != 0)
+    {
+        return -1;
+    }
+    init_upstream(client);
+    return 0;
 }
 
 static int request_preflight(const UdsClient *client)
