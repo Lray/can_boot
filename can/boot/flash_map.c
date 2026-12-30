@@ -5,8 +5,11 @@
 #include "stm32u5xx_hal.h"
 #include "stm32u5xx_hal_flash_ex.h"
 
+#include "boot_config.h"
 #include "flash_map.h"
 #include "sysflash.h"
+
+#define FLASH_PROGRAM_UNIT 16U
 
 bool flash_area_buffer_erased(const uint8_t *data, uint32_t length)
 {
@@ -23,49 +26,26 @@ bool flash_area_buffer_erased(const uint8_t *data, uint32_t length)
     return true;
 }
 
-static struct flash_area bootloader =
-{
-    FLASH_AREA_BOOTLOADER,
-    FLASH_DEVICE_INTERNAL_FLASH,
-    0U,
-    FLASH_AREA_BOOTLOADER_ADDRESS,
-    FLASH_AREA_BOOTLOADER_SIZE,
+static struct flash_area bootloader = {
+    .fa_id = FLASH_AREA_BOOTLOADER,
+    .fa_device_id = FLASH_DEVICE_INTERNAL_FLASH,
+    .fa_off = CY_BOOTLOADER_START_ADDRESS,
+    .fa_size = CY_BOOT_BOOTLOADER_SIZE
 };
-
-static struct flash_area primary_1 =
-{
-    FLASH_AREA_IMAGE_0,
-    FLASH_DEVICE_INTERNAL_FLASH,
-    0U,
-    FLASH_AREA_IMAGE_0_ADDRESS,
-    FLASH_AREA_IMAGE_0_SIZE,
+static struct flash_area primary_1 = {
+    .fa_id = FLASH_AREA_IMAGE_0,
+    .fa_device_id = FLASH_DEVICE_INTERNAL_FLASH,
+    .fa_off = CY_FLASH_BASE + CY_BOOT_PRIMARY_1_OFFSET,
+    .fa_size = CY_BOOT_PRIMARY_1_SIZE
 };
-
-static struct flash_area secondary_1 =
-{
-    FLASH_AREA_IMAGE_1,
-    FLASH_DEVICE_INTERNAL_FLASH,
-    0U,
-    FLASH_AREA_IMAGE_1_ADDRESS,
-    FLASH_AREA_IMAGE_1_SIZE,
+static struct flash_area secondary_1 = {
+    .fa_id = FLASH_AREA_IMAGE_1,
+    .fa_device_id = FLASH_DEVICE_INTERNAL_FLASH,
+    .fa_off = CY_FLASH_BASE + CY_BOOT_SECONDARY_1_OFFSET,
+    .fa_size = CY_BOOT_SECONDARY_1_SIZE
 };
-
-static struct flash_area boot_user =
-{
-    FLASH_AREA_BOOT_USER,
-    FLASH_DEVICE_INTERNAL_FLASH,
-    0U,
-    FLASH_AREA_BOOT_USER_ADDRESS,
-    FLASH_AREA_BOOT_USER_SIZE,
-};
-
-static struct flash_area *boot_area_descs[] =
-{
-    &bootloader,
-    &primary_1,
-    &secondary_1,
-    &boot_user,
-    NULL,
+static struct flash_area *const boot_area_descs[] = {
+    &bootloader, &primary_1, &secondary_1, NULL
 };
 
 int flash_area_open(uint8_t id, const struct flash_area **fa)
@@ -103,10 +83,10 @@ int flash_area_id_from_multi_image_slot(int image_index, int slot)
 
     switch (slot)
     {
-        case 0:
+        case SLOT_A:
             return FLASH_AREA_IMAGE_0;
 
-        case 1:
+        case SLOT_B:
             return FLASH_AREA_IMAGE_1;
 
         default:
@@ -116,48 +96,20 @@ int flash_area_id_from_multi_image_slot(int image_index, int slot)
 
 int flash_area_erase(const struct flash_area *fa, uint32_t off, uint32_t len)
 {
-    uint32_t erase_start_addr = 0U;
-    uint32_t erase_end_addr = 0U;
-    uint32_t page_error = 0U;
-    HAL_StatusTypeDef result = HAL_OK;
-    FLASH_EraseInitTypeDef erase = {0};
+    if (fa != (BOOT_TARGET_SLOT == SLOT_A ? &primary_1 : &secondary_1) ||
+        len == 0U || off > fa->fa_size || len > fa->fa_size - off ||
+        off % FLASH_PAGE_SIZE || len % FLASH_PAGE_SIZE) return -1;
 
-    if ((fa == NULL) || (len == 0U))
-    {
-        return -1;
-    }
-
-    if ((off + len) > fa->fa_size)
-    {
-        return -1;
-    }
-
-    erase_start_addr = fa->fa_off + off;
-    erase_end_addr = erase_start_addr + len;
-    if (((erase_start_addr % FLASH_PAGE_SIZE) != 0U) ||
-        ((len % FLASH_PAGE_SIZE) != 0U))
-    {
-        return -1;
-    }
-
-    if (fa->fa_device_id != FLASH_DEVICE_INTERNAL_FLASH)
-    {
-        return -1;
-    }
-
-    erase.TypeErase = FLASH_TYPEERASE_PAGES;
-    erase.Banks = FLASH_BANK_1;
-    erase.Page = (erase_start_addr - FLASH_BASE) / FLASH_PAGE_SIZE;
-    erase.NbPages = (erase_end_addr - erase_start_addr) / FLASH_PAGE_SIZE;
-
-    if (HAL_FLASH_Unlock() != HAL_OK)
-    {
-        return -1;
-    }
-
-    result = HAL_FLASHEx_Erase(&erase, &page_error);
-    (void)HAL_FLASH_Lock();
-    return (result == HAL_OK) ? 0 : -1;
+    FLASH_EraseInitTypeDef erase = {
+        .TypeErase = FLASH_TYPEERASE_PAGES,
+        .Banks = BOOT_TARGET_SLOT == SLOT_A ? FLASH_BANK_1 : FLASH_BANK_2,
+        .Page = ((fa->fa_off - CY_FLASH_BASE + off) % (CY_FLASH_SIZE / 2U)) / FLASH_PAGE_SIZE,
+        .NbPages = len / FLASH_PAGE_SIZE
+    };
+    uint32_t error;
+    if (HAL_FLASH_Unlock() != HAL_OK) return -1;
+    HAL_StatusTypeDef rc = HAL_FLASHEx_Erase(&erase, &error);
+    return HAL_FLASH_Lock() == HAL_OK && rc == HAL_OK ? 0 : -1;
 }
 
 int flash_area_write(const struct flash_area *fa,
@@ -170,20 +122,13 @@ int flash_area_write(const struct flash_area *fa,
     HAL_StatusTypeDef result = HAL_OK;
     const uint8_t *bytes = (const uint8_t *)source;
 
-    if ((fa == NULL) || (source == NULL) || (len == 0U))
-    {
-        return -1;
-    }
-
-    if ((off + len) > fa->fa_size)
-    {
-        return -1;
-    }
-
-    if (fa->fa_device_id != FLASH_DEVICE_INTERNAL_FLASH)
-    {
-        return -1;
-    }
+    if (!source || (fa != &primary_1 && fa != &secondary_1) ||
+        len == 0U || off > fa->fa_size || len > fa->fa_size - off) return -1;
+    if (fa == (BOOT_ACTIVE_SLOT == SLOT_A ? &primary_1 : &secondary_1) &&
+        (off != BOOT_IMAGE_CONFIRM_OFFSET ||
+         len != BOOT_IMAGE_CONFIRM_FIELD_SIZE ||
+         bytes[0] != BOOT_IMAGE_CONFIRM_FLAG_SET ||
+         !flash_area_buffer_erased(bytes + 1, len - 1U))) return -1;
 
     write_start_addr = fa->fa_off + off;
     if (((write_start_addr % FLASH_PROGRAM_UNIT) != 0U) ||
@@ -226,8 +171,7 @@ int flash_area_write(const struct flash_area *fa,
         }
     }
 
-    (void)HAL_FLASH_Lock();
-    return (result == HAL_OK) ? 0 : -1;
+    return HAL_FLASH_Lock() == HAL_OK && result == HAL_OK ? 0 : -1;
 }
 
 int flash_area_read(const struct flash_area *fa,
@@ -242,7 +186,7 @@ int flash_area_read(const struct flash_area *fa,
         return -1;
     }
 
-    if ((off + len) > fa->fa_size)
+    if (off > fa->fa_size || len > fa->fa_size - off)
     {
         return -1;
     }

@@ -18,11 +18,16 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Debug")
 endif()
 
-# Application image placement. Slot presets override these values for MCUboot
-# payloads. Ordinary Debug and Release builds stop before reserved boot metadata
-# so no linked image can contain persistent tail pages.
-set(CAN_FLASH_ORIGIN "0x08000000" CACHE STRING "Flash origin for the application image")
-set(CAN_FLASH_LENGTH "0x1F2000" CACHE STRING "Flash length available to the application image")
+set(CAN_SLOT "0" CACHE STRING "0=A, 1=B")
+set_property(CACHE CAN_SLOT PROPERTY STRINGS 0 1)
+if(CAN_SLOT STREQUAL "0")
+    set(CAN_FLASH_ORIGIN "0x08010400")
+elseif(CAN_SLOT STREQUAL "1")
+    set(CAN_FLASH_ORIGIN "0x08210400")
+else()
+    message(FATAL_ERROR "CAN_SLOT must be 0 or 1")
+endif()
+set(CAN_FLASH_LENGTH "0x1F7B0")
 
 # Set the project name
 set(CMAKE_PROJECT_NAME Can)
@@ -51,6 +56,14 @@ set_property(TARGET ${CMAKE_PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
+
+# X-CUBE-EEPROM HAL1 API v9.0.0, https://www.st.com/en/embedded-software/x-cube-eeprom.html
+set(st "${CMAKE_CURRENT_SOURCE_DIR}/Middlewares/ST/EEPROM_Emul")
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE
+    "${st}/Core/eeprom_emul.c" "${st}/Porting/STM32U5/flash_interface.c")
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
+    "${st}/Core" "${st}/Porting/STM32U5")
+target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE FLASH_LINES_128B)
 
 # Third-party libraries
 include(cmake/thirdparty.cmake)
@@ -86,8 +99,6 @@ endif()
 
 # Add application source files (responsibility-based module directories)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    boot/boot_observation.c
-    boot/image_confirm.c
     boot/flash_map.c
     download/download.c
     download/erase_job.c
@@ -99,7 +110,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     transport/CO_driver_STM32.c
     transport/isotp_stm32.c
     ../third_party/iso14229/iso14229.c
-    uds/uds_read_did.c
     uds/uds_server.c
     watchdog/watchdog.c
 )
@@ -118,6 +128,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
+    BOOT_ACTIVE_SLOT=${CAN_SLOT}
     _POSIX_C_SOURCE=200809L
     UDS_SYS=UDS_SYS_CUSTOM
     UDS_TP_ISOTP_C

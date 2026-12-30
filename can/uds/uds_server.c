@@ -3,14 +3,15 @@
 #include "download.h"
 #include "security_access.h"
 #include "shared/uds_protocol.h"
-#include "uds_read_did.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 static UDSServer_t s_server;
 static bool s_reset_accepted;
 static uint32_t s_now_ms;
+static uint8_t s_interruption;
 
 uint32_t UDSMillis(void)
 {
@@ -46,8 +47,6 @@ static UDSErr_t download_result_to_nrc(download_result_t result)
             return UDS_NRC_RequestSequenceError;
         case DOWNLOAD_RESULT_WRONG_BLOCK_SEQUENCE:
             return UDS_NRC_WrongBlockSequenceCounter;
-        case DOWNLOAD_RESULT_REJECTED:
-            return UDS_NRC_UploadDownloadNotAccepted;
         case DOWNLOAD_RESULT_PROGRAMMING_FAILURE:
             return UDS_NRC_GeneralProgrammingFailure;
         case DOWNLOAD_RESULT_NOT_READY:
@@ -88,6 +87,7 @@ static UDSErr_t handle_session(UDSServer_t *server,
         SecurityAccess_ClearUnlock();
         if (server->sessionType == UDS_LEV_DS_PRGS)
         {
+            s_interruption = FW_FAILED;
             Download_Abort();
         }
     }
@@ -113,24 +113,17 @@ static UDSErr_t handle_reset(UDSServer_t *server, UDSECUResetArgs_t *args)
 
 static UDSErr_t handle_read_did(UDSServer_t *server, UDSRDBIArgs_t *args)
 {
-    uint8_t data[UDS_READ_DID_PAYLOAD_MAX_SIZE];
-    uds_read_did_payload_t payload = {
-        data,
-        sizeof(data),
-        0U,
-    };
-    uds_read_did_result_t result;
+    const uint8_t *record = (const uint8_t *)fw_update;
 
-    result = UDS_ReadDid_BuildPayload(args->dataId, &payload);
-    if (result == UDS_READ_DID_RESULT_OUT_OF_RANGE)
+    if (args->dataId != DID_FIRMWARE_UPDATE)
     {
         return UDS_NRC_RequestOutOfRange;
     }
-    if (result != UDS_READ_DID_RESULT_OK)
+    if (record[FW_OFF_FORMAT] != FW_FORMAT)
     {
-        return UDS_NRC_GeneralProgrammingFailure;
+        return UDS_NRC_ConditionsNotCorrect;
     }
-    return args->copy(server, payload.data, payload.length);
+    return args->copy(server, &record[FW_OFF_STATE], 2U);
 }
 
 static UDSErr_t handle_seed(UDSServer_t *server,
@@ -198,6 +191,7 @@ static UDSErr_t handle_routine(UDSServer_t *server,
     {
         download_result_t result;
 
+        s_interruption = FW_FAILED;
         Download_Abort();
         result = Download_Prepare();
         return result == DOWNLOAD_RESULT_OK
@@ -311,6 +305,7 @@ static UDSErr_t server_event(UDSServer_t *server, UDSEvent_t event,
             return handle_transfer_exit(server, argument);
         case UDS_EVT_SessionTimeout:
             SecurityAccess_ClearUnlock();
+            s_interruption = FW_LOST;
             Download_Abort();
             return UDS_PositiveResponse;
         case UDS_EVT_DoScheduledReset:
@@ -338,8 +333,20 @@ void UDS_Init(UDSTp_t *transport)
 
 void UDS_Poll(uint32_t now_ms)
 {
+    bool active = s_server.xferIsActive;
+    s_interruption = FW_INITIAL;
     s_now_ms = now_ms;
     UDSServerPoll(&s_server);
+    if (active && !s_server.xferIsActive && s_interruption == FW_INITIAL)
+        s_interruption = FW_FAILED;
+    uint8_t *const record = (uint8_t *)fw_update;
+    if (s_interruption != FW_INITIAL && record[FW_OFF_FORMAT] == FW_FORMAT &&
+        record[FW_OFF_STATE] == FW_DOWNLOADING) {
+        record[FW_OFF_STATE] = FW_IDLE;
+        record[FW_OFF_RESULT] = s_interruption;
+        if (FirmwareUpdate_Write() != EE_OK)
+            record[FW_OFF_FORMAT] = 0U;
+    }
 }
 
 bool UDS_ConsumeAcceptedReset(void)

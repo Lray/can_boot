@@ -1,9 +1,10 @@
 #include "download.h"
 
-#include "boot_observation.h"
+#include "boot_config.h"
+#include "eeprom_emul.h"
 #include "erase_job.h"
 #include "flash_map.h"
-#include "sysflash.h"
+#include "stm32u5xx_hal.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -21,19 +22,33 @@ typedef enum
 typedef struct
 {
     download_state_t state;
-    uint8_t target_slot;
     uint8_t next_block_sequence_counter;
     uint32_t received;
     uint32_t image_size;
 } download_session_t;
 
+uint64_t fw_update[2];
 static download_session_t s_download;
+
+EE_Status FirmwareUpdate_Write(void)
+{
+    if (HAL_FLASH_Unlock() != HAL_OK)
+        return EE_WRITE_ERROR;
+
+    EE_Status status = EE_WriteVariable96bits(FW_UPDATE_VADDR, fw_update);
+    if (status == EE_CLEANUP_REQUIRED)
+        status = EE_CleanUp();
+
+    if (HAL_FLASH_Lock() != HAL_OK)
+        return EE_WRITE_ERROR;
+
+    return status;
+}
 
 static void Download_Reset(void)
 {
     (void)memset(&s_download, 0, sizeof(s_download));
     s_download.state = DOWNLOAD_STATE_IDLE;
-    s_download.target_slot = SLOT_INVALID;
     s_download.next_block_sequence_counter = 0x01U;
 }
 
@@ -57,32 +72,13 @@ download_result_t Download_Prepare(void)
     }
 
     Download_Reset();
-    s_download.target_slot = BootObservation_GetInactiveSlot();
-    if (s_download.target_slot == SLOT_INVALID)
+    if (EraseJob_Start(BOOT_TARGET_SLOT) != 0)
     {
-        return DOWNLOAD_RESULT_REJECTED;
-    }
-
-    if (EraseJob_Start(s_download.target_slot) != 0)
-    {
-        Download_Reset();
         return DOWNLOAD_RESULT_PROGRAMMING_FAILURE;
     }
 
     s_download.state = DOWNLOAD_STATE_PREPARING;
     return DOWNLOAD_RESULT_OK;
-}
-
-static void Download_CompletePreparation(void)
-{
-    if (s_download.target_slot != BootObservation_GetInactiveSlot())
-    {
-        Download_Reset();
-        s_download.state = DOWNLOAD_STATE_PREPARATION_FAILED;
-        return;
-    }
-
-    s_download.state = DOWNLOAD_STATE_READY;
 }
 
 void Download_Poll(void)
@@ -101,7 +97,7 @@ void Download_Poll(void)
     }
     if (status == ERASE_JOB_STATUS_COMPLETE)
     {
-        Download_CompletePreparation();
+        s_download.state = DOWNLOAD_STATE_READY;
         return;
     }
 
@@ -152,7 +148,7 @@ download_result_t Download_Begin(uint32_t image_size)
         return DOWNLOAD_RESULT_NOT_READY;
     }
 
-    area_id = flash_area_id_from_multi_image_slot(0, (int)s_download.target_slot);
+    area_id = flash_area_id_from_multi_image_slot(0, BOOT_TARGET_SLOT);
     if ((area_id < 0) || (flash_area_open((uint8_t)area_id, &area) != 0))
     {
         return DOWNLOAD_RESULT_OUT_OF_RANGE;
@@ -163,6 +159,17 @@ download_result_t Download_Begin(uint32_t image_size)
         return DOWNLOAD_RESULT_OUT_OF_RANGE;
     }
     flash_area_close(area);
+
+    uint8_t *const record = (uint8_t *)fw_update;
+    if (record[FW_OFF_FORMAT] != FW_FORMAT || record[FW_OFF_STATE] != FW_IDLE)
+        return DOWNLOAD_RESULT_PROGRAMMING_FAILURE;
+    record[FW_OFF_STATE] = FW_DOWNLOADING;
+    record[FW_OFF_RESULT] = FW_INITIAL;
+    record[FW_OFF_SLOT] = BOOT_TARGET_SLOT;
+    if (FirmwareUpdate_Write() != EE_OK) {
+        record[FW_OFF_FORMAT] = 0U;
+        return DOWNLOAD_RESULT_PROGRAMMING_FAILURE;
+    }
 
     s_download.image_size = image_size;
     s_download.state = DOWNLOAD_STATE_TRANSFERRING;
@@ -201,7 +208,7 @@ download_result_t Download_Transfer(uint8_t block_sequence_counter,
         return DOWNLOAD_RESULT_TRANSFER_SUSPENDED;
     }
 
-    area_id = flash_area_id_from_multi_image_slot(0, (int)s_download.target_slot);
+    area_id = flash_area_id_from_multi_image_slot(0, BOOT_TARGET_SLOT);
     if ((area_id < 0) || (flash_area_open((uint8_t)area_id, &area) != 0))
     {
         return DOWNLOAD_RESULT_OUT_OF_RANGE;
@@ -230,6 +237,16 @@ download_result_t Download_Exit(void)
     if (s_download.received != s_download.image_size)
     {
         return DOWNLOAD_RESULT_SEQUENCE_ERROR;
+    }
+
+    uint8_t *const record = (uint8_t *)fw_update;
+    if (record[FW_OFF_FORMAT] != FW_FORMAT || record[FW_OFF_STATE] != FW_DOWNLOADING ||
+        record[FW_OFF_SLOT] != BOOT_TARGET_SLOT)
+        return DOWNLOAD_RESULT_PROGRAMMING_FAILURE;
+    record[FW_OFF_STATE] = FW_DOWNLOADED;
+    if (FirmwareUpdate_Write() != EE_OK) {
+        record[FW_OFF_FORMAT] = 0U;
+        return DOWNLOAD_RESULT_PROGRAMMING_FAILURE;
     }
 
     s_download.state = DOWNLOAD_STATE_COMPLETE;

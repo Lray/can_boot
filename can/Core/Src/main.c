@@ -26,11 +26,14 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "CO_driver.h"
+#include "boot_config.h"
 #include "shared/can_network.h"
 #include "download.h"
-#include "image_confirm.h"
+#include "eeprom_emul.h"
+#include "flash_map.h"
 #include "isotp_stm32.h"
 #include "security_access_entropy.h"
+#include "sysflash.h"
 #include "uds_server.h"
 #include "watchdog.h"
 
@@ -278,6 +281,55 @@ static void OtaThreadEntry(void *parameter)
 {
     (void)parameter;
 
+    uint8_t *const record = (uint8_t *)fw_update;
+    {
+        EE_Status rc = EE_WRITE_ERROR;
+        if (HAL_FLASH_Unlock() == HAL_OK) {
+            rc = EE_Init(EE_FORCED_ERASE);
+            if (HAL_FLASH_Lock() != HAL_OK) rc = EE_WRITE_ERROR;
+        }
+        if (rc == EE_OK)
+            rc = EE_ReadVariable96bits(FW_UPDATE_VADDR, fw_update);
+        memset(&record[FW_OFF_RESERVED], 0, 8U);
+
+        const uint8_t s = record[FW_OFF_STATE], r = record[FW_OFF_RESULT];
+        const bool initial = s == FW_IDLE && r == FW_INITIAL &&
+                             record[FW_OFF_SLOT] == UINT8_MAX;
+        const bool active = s >= FW_DOWNLOADING && s <= FW_UPDATING && r == FW_INITIAL;
+        const bool done = s == FW_IDLE &&
+            (r == FW_SUCCESS || r == FW_NO_FLASH || r == FW_LOST ||
+             r == FW_INTEGRITY || r == FW_UNSUPPORTED || r == FW_FAILED);
+        if (rc != EE_OK || record[FW_OFF_FORMAT] != FW_FORMAT ||
+            !(initial || (record[FW_OFF_SLOT] < 2U && (active || done))))
+            record[FW_OFF_FORMAT] = 0U;
+    }
+
+    if (record[FW_OFF_FORMAT] == FW_FORMAT && record[FW_OFF_STATE] != FW_IDLE) {
+        if (record[FW_OFF_STATE] != FW_UPDATING || record[FW_OFF_SLOT] != BOOT_ACTIVE_SLOT) {
+            record[FW_OFF_FORMAT] = 0U;
+        } else {
+            const struct flash_area *fa;
+            uint8_t field[BOOT_IMAGE_CONFIRM_FIELD_SIZE];
+            int id = flash_area_id_from_multi_image_slot(0, BOOT_ACTIVE_SLOT);
+            bool confirmed = false;
+            if (id >= 0 && flash_area_open((uint8_t)id, &fa) == 0) {
+                confirmed = flash_area_read(fa, BOOT_IMAGE_CONFIRM_OFFSET,
+                                            field, sizeof field) == 0 &&
+                            field[0] == BOOT_IMAGE_CONFIRM_FLAG_SET &&
+                            flash_area_buffer_erased(field + 1, sizeof field - 1U);
+                flash_area_close(fa);
+            }
+            if (confirmed) {
+                record[FW_OFF_STATE] = FW_IDLE;
+                record[FW_OFF_RESULT] = FW_SUCCESS;
+                if (FirmwareUpdate_Write() != EE_OK)
+                    record[FW_OFF_FORMAT] = 0U;
+            } else {
+                record[FW_OFF_FORMAT] = 0U;
+            }
+        }
+    }
+
     while (1)
     {
         uint32_t now = HAL_GetTick();
@@ -314,7 +366,6 @@ static void WatchdogThreadEntry(void *parameter)
   */
 int main(void)
 {
-  bool startup_health_ok = true;
   rt_err_t result = RT_EOK;
   uint32_t reset_reason = 0U;
 
@@ -329,12 +380,16 @@ int main(void)
 
   /* USER CODE BEGIN Init */
     reset_reason = ReadResetReason();
+    if (*(volatile const uint16_t *)FLASHSIZE_BASE != CY_FLASH_SIZE / 1024U ||
+        (FLASH->OPTR & FLASH_OPTR_SWAP_BANK) != 0U ||
+        SCB->VTOR != CY_FLASH_BASE + CY_IMG_HDR_SIZE +
+                     (BOOT_ACTIVE_SLOT == SLOT_A ? CY_BOOT_PRIMARY_1_OFFSET : CY_BOOT_SECONDARY_1_OFFSET))
+        Error_Handler();
 
   /* USER CODE END Init */
 
   if (!SecurityAccess_EntropyInit())
   {
-    startup_health_ok = false;
     Error_Handler();
   }
 
@@ -353,7 +408,6 @@ int main(void)
     s_can_stm32.HWInitFunction = MX_FDCAN1_Init;
     if (!ResetCommunication())
     {
-        startup_health_ok = false;
         Error_Handler();
     }
     SendHeartbeat();
@@ -364,14 +418,30 @@ int main(void)
         printf("reset flags=0x%08lX\r\n", (unsigned long)reset_reason);
     }
 
+    /* Confirm the running image after startup checks have passed. */
     {
-        image_confirm_result_t confirm_result =
-            ImageConfirm_RunStartupSelfCheck(startup_health_ok);
-
-        if (confirm_result == IMAGE_CONFIRM_RESULT_WRITE_FAILED)
+        const struct flash_area *fa;
+        const int id = flash_area_id_from_multi_image_slot(0, BOOT_ACTIVE_SLOT);
+        uint8_t field[BOOT_IMAGE_CONFIRM_FIELD_SIZE];
+        if (flash_area_open((uint8_t)id, &fa) != 0 ||
+            flash_area_read(fa, BOOT_IMAGE_CONFIRM_OFFSET, field, sizeof field) != 0)
         {
             Error_Handler();
         }
+        if (flash_area_buffer_erased(field, sizeof field))
+        {
+            field[0] = BOOT_IMAGE_CONFIRM_FLAG_SET;
+            if (flash_area_write(fa, BOOT_IMAGE_CONFIRM_OFFSET, field, sizeof field) != 0)
+            {
+                Error_Handler();
+            }
+        }
+        else if (field[0] != BOOT_IMAGE_CONFIRM_FLAG_SET ||
+                 !flash_area_buffer_erased(field + 1, sizeof field - 1U))
+        {
+            Error_Handler();
+        }
+        flash_area_close(fa);
     }
 
   /* USER CODE END 2 */

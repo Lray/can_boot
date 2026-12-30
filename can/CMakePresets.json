@@ -1,64 +1,24 @@
 {
-    "version": 3,
-    "configurePresets": [
-        {
-            "name": "default",
-            "hidden": true,
-            "generator": "Ninja",
-            "binaryDir": "${sourceDir}/build/${presetName}",
-		    "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake",
-            "cacheVariables": {
-            }
-        },
-        {
-            "name": "Debug",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "Release",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "Debug-slot0",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CAN_FLASH_ORIGIN": "0x08010200",
-                "CAN_FLASH_LENGTH": "0x1FDC0"
-            }
-        },
-        {
-            "name": "Debug-slot1",
-            "inherits": "default",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CAN_FLASH_ORIGIN": "0x08030200",
-                "CAN_FLASH_LENGTH": "0x1FDC0"
-            }
-        }
-    ],
-    "buildPresets": [
-        {
-            "name": "Debug",
-            "configurePreset": "Debug"
-        },
-        {
-            "name": "Release",
-            "configurePreset": "Release"
-        },
-        {
-            "name": "Debug-slot0",
-            "configurePreset": "Debug-slot0"
-        },
-        {
-            "name": "Debug-slot1",
-            "configurePreset": "Debug-slot1"
-        }
-    ]
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "default", "hidden": true, "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/gcc-arm-none-eabi.cmake"
+    },
+    {"name":"Debug","inherits":"default","cacheVariables":{"CMAKE_BUILD_TYPE":"Debug","CAN_SLOT":"0"}},
+    {"name":"Release","inherits":"default","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","CAN_SLOT":"0"}},
+    {"name":"Debug-slot0","inherits":"Debug"},
+    {"name":"Debug-slot1","inherits":"Debug","cacheVariables":{"CAN_SLOT":"1"}},
+    {"name":"Release-slot0","inherits":"Release"},
+    {"name":"Release-slot1","inherits":"Release","cacheVariables":{"CAN_SLOT":"1"}}
+  ],
+  "buildPresets": [
+    {"name":"Debug","configurePreset":"Debug"},
+    {"name":"Release","configurePreset":"Release"},
+    {"name":"Debug-slot0","configurePreset":"Debug-slot0"},
+    {"name":"Debug-slot1","configurePreset":"Debug-slot1"},
+    {"name":"Release-slot0","configurePreset":"Release-slot0"},
+    {"name":"Release-slot1","configurePreset":"Release-slot1"}
+  ]
 }

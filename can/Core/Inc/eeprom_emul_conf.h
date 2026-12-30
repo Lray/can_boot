@@ -1,0 +1,9 @@
+#pragma once
+#include "sysflash.h"
+
+#define START_PAGE_ADDRESS     (CY_FLASH_BASE + CY_BOOT_FIRMWARE_UPDATE_OFFSET)
+#define NB_OF_VARIABLES        1U
+#define CYCLES_NUMBER          1U
+#define GUARD_PAGES_NUMBER     0U
+#define CRC_POLYNOMIAL_LENGTH  LL_CRC_POLYLENGTH_16B
+#define CRC_POLYNOMIAL_VALUE   0x8005U
